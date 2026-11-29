@@ -122,7 +122,9 @@ type Customer = {
 const PICK_FROM_LIST: CustomerType[] = ["marketer", "distributor"];
 const customerMatchesType = (c: Customer, t: CustomerType) =>
   PICK_FROM_LIST.includes(t)
-    ? c.customer_type === t && (t !== "marketer" || !!c.sales_rep_id)
+    ? // Every marketer account, linked to a van (sales_reps) or not — the
+      // Marketers/Distributors page lists both, so Sales does too.
+      c.customer_type === t
     : !PICK_FROM_LIST.includes(c.customer_type as CustomerType);
 type SaleRow = {
   id: string;
@@ -1275,6 +1277,7 @@ export function PosDialog({
         .from("customers")
         .select("id,name,phone,address,customer_type,sales_rep_id")
         .eq("factory_id", factoryId)
+        .is("deleted_at", null)
         .order("name");
       if (error) throw error;
       return (data ?? []) as Customer[];
@@ -1885,7 +1888,13 @@ export function PosDialog({
               <DateInput value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
             </div>
             <div>
-              <Label className="text-xs">Customer</Label>
+              <Label className="text-xs">
+                {customerType === "marketer"
+                  ? "Marketer"
+                  : customerType === "distributor"
+                    ? "Distributor"
+                    : "Customer"}
+              </Label>
               <Select
                 value={customerId}
                 onValueChange={(v) => {
@@ -1912,13 +1921,21 @@ export function PosDialog({
                   {customerOptions.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.name}
+                      {pickFromList && c.phone ? ` · ${c.phone}` : ""}
                     </SelectItem>
                   ))}
-                  {pickFromList && customerOptions.length === 0 && (
+                  {customers.isError && (
+                    <div className="px-2 py-4 text-center text-sm text-destructive">
+                      Couldn't load the list: {(customers.error as Error).message}
+                    </div>
+                  )}
+                  {pickFromList && !customers.isError && customerOptions.length === 0 && (
                     <div className="px-2 py-4 text-center text-sm text-muted-foreground">
-                      {customerType === "distributor"
-                        ? "No distributors yet — add them under Distribution → Distributors."
-                        : "No marketers yet — add them under Marketers/Distributors → Marketers."}
+                      {customers.isLoading
+                        ? "Loading…"
+                        : customerType === "distributor"
+                          ? "No distributors yet — add them under Distribution → Distributors."
+                          : "No marketers yet — add them under Marketers/Distributors → Marketers."}
                     </div>
                   )}
                 </SelectContent>
