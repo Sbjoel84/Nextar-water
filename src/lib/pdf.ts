@@ -29,6 +29,11 @@ export type InvoiceData = {
   grand_total: number;
   amount_paid: number;
   balance: number;
+  // The customer's advance payment used on this sale.
+  credit_applied?: number;
+  // What is left of the customer's advance payment in their account. null /
+  // undefined = not a named customer (nothing printed).
+  advance_remaining?: number | null;
   currency?: string;
   remarks?: string | null;
   sales_person?: string | null;
@@ -274,7 +279,16 @@ export async function generateInvoicePdf(
       pair("TOTAL", cur(data.grand_total), true, 12);
       y += 2;
       pair("Amount Paid", cur(data.amount_paid));
+      if ((data.credit_applied ?? 0) > 0) pair("Paid from advance", cur(data.credit_applied!));
       pair("Balance Due", cur(data.balance), data.balance > 0);
+    }
+    // A customer who has paid in advance sees what's left in their account.
+    if (
+      data.advance_remaining != null &&
+      (data.advance_remaining > 0 || (data.credit_applied ?? 0) > 0)
+    ) {
+      y += 2;
+      pair("Advance remaining", cur(data.advance_remaining), true);
     }
 
     y += 1;

@@ -201,7 +201,7 @@ export function QuickAddProductDialog({
               </>
             ) : null}
             Starts at zero stock — the production batch adds stock once Store confirms it. Set its
-            selling price on Costing → Product Prices before it can be sold.
+            selling price on Product Settings → Product Prices before it can be sold.
           </p>
         </div>
         <DialogFooter>

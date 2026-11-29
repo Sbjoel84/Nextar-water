@@ -178,7 +178,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "account-approvals": "Account Approvals",
   "audit-logs": "Audit Logs",
   settings: "Settings",
-  costing: "Costing",
+  costing: "Product Settings",
   logistics: "Logistics",
   distribution: "Marketers/Distributors",
   approvals: "Approvals",

@@ -68,6 +68,11 @@ export const PAYMENT_TYPES = [
   "Part Payment",
   "Credit (pay after close of business)",
 ];
+// Sales tick "Credit" on Sales & POS: the order is posted with this payment
+// type in its remarks, so the accountant's confirmation opens as a credit
+// sale (nothing paid now, the balance goes on the customer's account).
+export const CREDIT_PAYMENT_TYPE = PAYMENT_TYPES[2];
+export const isCreditSale = (remarks: string | null | undefined) => remarks === CREDIT_PAYMENT_TYPE;
 
 // The fields of a pending order both the Sales table and the Finance page's
 // confirmation list carry.
@@ -82,6 +87,8 @@ export type PendingSale = {
   subtotal: number;
   grand_total: number;
   is_pr: boolean;
+  // Payment type; "Credit (…)" marks a credit sale (see isCreditSale).
+  remarks?: string | null;
   sales_person: string | null;
   created_by: string | null;
   sales_rep_id?: string | null;
@@ -219,7 +226,10 @@ export function ConfirmSaleDialog({
       );
     },
   });
-  const canReprice = !sale.is_pr && specialPrices.isSuccess;
+  // Surcharge: the accountant gives this customer their own price per product,
+  // on top of (or instead of) a discount. Off = the regular price list.
+  const [surcharge, setSurcharge] = useState(false);
+  const canReprice = !sale.is_pr && specialPrices.isSuccess && surcharge;
   // product_id -> the price the accountant is charging this customer.
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [savePrices, setSavePrices] = useState(true);
@@ -227,12 +237,28 @@ export function ConfirmSaleDialog({
   useEffect(() => {
     if (pricesReady || !detail.data || specialPrices.isLoading) return;
     const next: Record<string, number> = {};
+    let hasSaved = false;
     for (const it of (detail.data.sale_items ?? []) as any[]) {
-      next[it.product_id] = specialPrices.data?.get(it.product_id) ?? Number(it.unit_price);
+      const saved = specialPrices.data?.get(it.product_id);
+      if (saved != null) hasSaved = true;
+      next[it.product_id] = saved ?? Number(it.unit_price);
     }
     setPrices(next);
+    // A customer with remembered prices starts with the surcharge on.
+    if (hasSaved) setSurcharge(true);
     setPricesReady(true);
   }, [detail.data, specialPrices.isLoading, specialPrices.data, pricesReady]);
+  const toggleSurcharge = (on: boolean) => {
+    setSurcharge(on);
+    if (!on) return;
+    // Turning it on starts from the saved price, else the regular one.
+    const next: Record<string, number> = {};
+    for (const it of (detail.data?.sale_items ?? []) as any[]) {
+      next[it.product_id] =
+        prices[it.product_id] ?? specialPrices.data?.get(it.product_id) ?? Number(it.unit_price);
+    }
+    setPrices(next);
+  };
   const postedPrice = (productId: string) =>
     Number(
       ((detail.data?.sale_items ?? []) as any[]).find((it) => it.product_id === productId)
@@ -253,6 +279,17 @@ export function ConfirmSaleDialog({
         ) * 100,
       ) / 100
     : Number(sale.subtotal ?? 0);
+  // The same goods at the prices sales posted (the regular price list).
+  const regularTotal = detail.data
+    ? Math.round(
+        ((detail.data.sale_items ?? []) as any[]).reduce(
+          (t, it) => t + Number(it.quantity) * Number(it.unit_price),
+          0,
+        ) * 100,
+      ) / 100
+    : subtotal;
+  const priceAdjustment = Math.round((subtotal - regularTotal) * 100) / 100;
+  const creditOrder = isCreditSale(detail.data?.remarks);
   const vatRate = Number(settings.data?.vat_rate ?? 0);
   const [discountInput, setDiscountInput] = useState(0);
   const [discountType, setDiscountType] = useState<"amount" | "percent">("amount");
@@ -496,6 +533,12 @@ export function ConfirmSaleDialog({
           </p>
         )}
 
+        {!sale.is_pr && creditOrder && (
+          <p className="rounded-md bg-primary/10 px-3 py-2 text-sm text-primary">
+            Credit sale — posted by sales as credit. Nothing is paid now; the balance goes on{" "}
+            {sale.customer_name ?? "the customer"}'s account to settle later.
+          </p>
+        )}
         {sale.is_pr ? (
           <p className="rounded-md bg-warning/15 px-3 py-2 text-sm text-warning">
             PR — complimentary. Products go out of stock, but nothing is billed or paid.
@@ -549,10 +592,32 @@ export function ConfirmSaleDialog({
                 </SelectContent>
               </Select>
             </div>
-            <label className="flex items-center gap-2 text-sm sm:col-span-2">
-              <Checkbox checked={applyVat} onCheckedChange={(v) => setApplyVat(!!v)} />
-              VAT ({vatRate}%)
-            </label>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={applyVat} onCheckedChange={(v) => setApplyVat(!!v)} />
+                VAT ({vatRate}%)
+              </label>
+              <label
+                className="flex items-center gap-2 text-sm"
+                title={
+                  specialPrices.isError
+                    ? "Customer prices aren't set up on the database yet"
+                    : "Give this customer their own price per product"
+                }
+              >
+                <Checkbox
+                  checked={surcharge}
+                  disabled={!specialPrices.isSuccess}
+                  onCheckedChange={(v) => toggleSurcharge(!!v)}
+                />
+                Surcharge / special price
+              </label>
+            </div>
+            {surcharge && (
+              <p className="-mt-1 text-xs text-muted-foreground sm:col-span-2">
+                Enter the price for this customer on each line above.
+              </p>
+            )}
             <div className="sm:col-span-2">
               <Label className="text-xs">Payment received</Label>
               <PaymentLinesEditor
@@ -565,6 +630,23 @@ export function ConfirmSaleDialog({
         )}
 
         <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-sm">
+          {!sale.is_pr && priceAdjustment !== 0 && (
+            <>
+              <div className="flex justify-between text-muted-foreground">
+                <span>At regular prices</span>
+                <span>{money(regularTotal)}</span>
+              </div>
+              <div
+                className={`flex justify-between ${priceAdjustment > 0 ? "text-warning" : "text-success"}`}
+              >
+                <span>{priceAdjustment > 0 ? "Surcharge" : "Special price"}</span>
+                <span>
+                  {priceAdjustment > 0 ? "+" : "−"}
+                  {money(Math.abs(priceAdjustment))}
+                </span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between">
             <span>{sale.is_pr ? "Value of products issued" : "Subtotal"}</span>
             <span>{money(subtotal)}</span>
@@ -765,7 +847,7 @@ export function PendingSalesCard({ factoryId }: { factoryId: string }) {
           supabase
             .from("sales")
             .select(
-              "id,invoice_number,sale_date,created_at,customer_id,customer_name,customer_type,subtotal,grand_total,is_pr,sales_person,created_by,sales_rep_id",
+              "id,invoice_number,sale_date,created_at,customer_id,customer_name,customer_type,subtotal,grand_total,is_pr,remarks,sales_person,created_by,sales_rep_id",
             )
             .eq("factory_id", factoryId)
             .eq("status", "pending_approval")
@@ -905,6 +987,11 @@ export function PendingSalesCard({ factoryId }: { factoryId: string }) {
                             PR
                           </Badge>
                         )}
+                        {!s.is_pr && isCreditSale(s.remarks) && (
+                          <Badge variant="outline" className="text-primary">
+                            Credit
+                          </Badge>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>{s.sales_person ?? "—"}</TableCell>
@@ -1009,7 +1096,7 @@ export function CustomerPendingOrders({
       let q = supabase
         .from("sales")
         .select(
-          "id,invoice_number,sale_date,created_at,customer_id,customer_name,customer_type,subtotal,grand_total,is_pr,sales_person,created_by,sales_rep_id",
+          "id,invoice_number,sale_date,created_at,customer_id,customer_name,customer_type,subtotal,grand_total,is_pr,remarks,sales_person,created_by,sales_rep_id",
         )
         .eq("factory_id", factoryId)
         .eq("status", "pending_approval")
@@ -1060,6 +1147,11 @@ export function CustomerPendingOrders({
                     {s.is_pr && (
                       <Badge variant="outline" className="ml-1 text-warning">
                         PR
+                      </Badge>
+                    )}
+                    {!s.is_pr && isCreditSale(s.remarks) && (
+                      <Badge variant="outline" className="ml-1 text-primary">
+                        Credit
                       </Badge>
                     )}
                   </TableCell>

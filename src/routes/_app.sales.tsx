@@ -62,8 +62,10 @@ import { openSaleInvoice } from "@/lib/sale-invoice";
 import { SalesReportPrintDialog } from "@/components/sales/sales-report-print";
 import { CreditAccountsTab } from "@/components/sales/credit-accounts-tab";
 import {
+  CREDIT_PAYMENT_TYPE,
   CUSTOMER_TYPES,
   ConfirmSaleDialog,
+  isCreditSale,
   PAY_DIALOG_METHODS,
   PaymentLinesEditor,
   RejectSaleDialog,
@@ -85,6 +87,7 @@ import { fetchAll } from "@/lib/metrics";
 import { RefId } from "@/components/shared/ref-id";
 import { SalesRevenuePanel } from "@/components/sales/sales-revenue";
 import { DateInput } from "@/components/shared/date-input";
+import { defaultMinSaleQty, useProductMinSaleQty } from "@/lib/selling-limits";
 
 export const Route = createFileRoute("/_app/sales")({
   head: () => ({ meta: [{ title: "Sales & POS — FMIS" }, { name: "robots", content: "noindex" }] }),
@@ -117,10 +120,6 @@ type Customer = {
 // Sales-reps (stored as "marketer") and distributors are picked from their own registered list; the
 // "Walk-in" entry and everyone else sit under walk-in customer / other.
 const PICK_FROM_LIST: CustomerType[] = ["marketer", "distributor"];
-// Smallest quantity of one product a sale may carry (store and van sales
-// alike): 20 bags for sachet water, 5 for everything else. Keep in step with
-// public.min_sale_qty(), which the sale_items_min_quantity trigger enforces.
-const minSaleQty = (name: string) => (/sachet/i.test(name) ? 20 : 5);
 const customerMatchesType = (c: Customer, t: CustomerType) =>
   PICK_FROM_LIST.includes(t)
     ? c.customer_type === t && (t !== "marketer" || !!c.sales_rep_id)
@@ -141,6 +140,8 @@ type SaleRow = {
   credit_applied: number;
   payment_method: string;
   is_pr: boolean;
+  // Holds the payment type; "Credit (…)" marks a credit sale.
+  remarks?: string | null;
   status: string;
   // Always null here — the list query excludes soft-deleted sales.
   deleted_at: string | null;
@@ -277,7 +278,7 @@ function SalesPage() {
           supabase
             .from("sales")
             .select(
-              "id,invoice_number,sale_date,customer_id,customer_name,grand_total,subtotal,amount_paid,balance,credit_applied,payment_method,created_at,is_pr,status,deleted_at,created_by,rejected_reason,sales_person,customer_type,sales_rep_id,sale_items(product_id,quantity,products(name,current_stock))",
+              "id,invoice_number,sale_date,customer_id,customer_name,grand_total,subtotal,amount_paid,balance,credit_applied,payment_method,created_at,is_pr,remarks,status,deleted_at,created_by,rejected_reason,sales_person,customer_type,sales_rep_id,sale_items(product_id,quantity,products(name,current_stock))",
             )
             .eq("factory_id", factoryId!)
             // Approved deletions are soft-deleted; they live in the Recycle Bin.
@@ -721,6 +722,11 @@ function SalesPage() {
                           )}
                           <div className="text-xs text-muted-foreground">
                             {customerTypeLabel(s.customer_type)}
+                            {isCreditSale(s.remarks) && (
+                              <Badge variant="outline" className="ml-1.5 px-1.5 py-0 text-[10px]">
+                                Credit
+                              </Badge>
+                            )}
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
@@ -1302,6 +1308,15 @@ export function PosDialog({
     }
   }, [presetCustomerId, customers.data]);
   const [isPr, setIsPr] = useState(editingSale?.is_pr ?? false);
+  // Sold on credit: the accountant's confirmation opens with "Credit" as the
+  // payment type and nothing paid; the balance goes on the customer's account.
+  const [isCredit, setIsCredit] = useState(isCreditSale(editingSale?.remarks));
+  // Smallest quantity of a product one sale may carry: set per product on
+  // Product Settings → Selling Limits (default 20 sachet water, 5 the rest).
+  // PR has no minimum. The sale_items_min_quantity trigger enforces the same.
+  const sellingLimits = useProductMinSaleQty(factoryId);
+  const minFor = (id: string, name: string) =>
+    isPr ? 1 : (sellingLimits.data?.[id] ?? defaultMinSaleQty(name));
   const isRejected = editingSale?.rejected_reason != null;
   const [salesPerson, setSalesPerson] = useState(editingSale?.sales_person ?? "");
   const [customerType, setCustomerType] = useState<CustomerType>(
@@ -1450,8 +1465,9 @@ export function PosDialog({
   // and are flagged, rather than being quietly cut down to what's available.
   const overStock = useMemo(() => cart.filter((c) => c.quantity > c.stock), [cart]);
   const underMin = useMemo(
-    () => sellableCart.filter((c) => c.quantity < minSaleQty(c.name)),
-    [sellableCart],
+    () => sellableCart.filter((c) => c.quantity < minFor(c.product_id, c.name)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sellableCart, isPr, sellingLimits.data],
   );
 
   const [addingProduct, setAddingProduct] = useState(false);
@@ -1475,12 +1491,12 @@ export function PosDialog({
         toast.error(repMode ? "Not on the van" : "Out of stock");
         return prev;
       }
-      // Prices come from the Costing page's price list, never typed here.
+      // Prices come from Product Settings → Product Prices, never typed here.
       if (Number(p.unit_price) <= 0) {
-        toast.error(`${p.name} has no price yet — ask Costing to set it under Product Prices`);
+        toast.error(`${p.name} has no price yet — set it under Product Settings → Product Prices`);
         return prev;
       }
-      const min = minSaleQty(p.name);
+      const min = minFor(p.id, p.name);
       if (avail < min) {
         toast.error(
           `Only ${avail} ${p.unit} ${repMode ? "on the van" : "in the store"} — minimum for ${p.name} is ${min}`,
@@ -1516,17 +1532,30 @@ export function PosDialog({
       }),
     );
   };
+  const saleRemarks =
+    isCredit && !isPr
+      ? CREDIT_PAYMENT_TYPE
+      : isCreditSale(editingSale?.remarks)
+        ? null
+        : (editingSale?.remarks ?? null);
+  // What this customer has paid in advance, shown on the preview receipt.
+  const previewAccount = useCustomerAccount(
+    customerId && customerId !== "walkin" ? customerId : undefined,
+  );
+
   const submit = useMutation({
     mutationFn: async () => {
       if (sellableCart.length === 0) throw new Error("Cart is empty");
       const unpriced = sellableCart.filter((c) => c.unit_price <= 0);
       if (unpriced.length > 0)
         throw new Error(
-          `${unpriced.map((c) => c.name).join(", ")}: no price set — ask Costing to set it under Product Prices`,
+          `${unpriced.map((c) => c.name).join(", ")}: no price set — set it under Product Settings → Product Prices`,
         );
       if (underMin.length > 0)
         throw new Error(
-          underMin.map((c) => `${c.name}: minimum is ${minSaleQty(c.name)} ${c.unit}`).join("; "),
+          underMin
+            .map((c) => `${c.name}: minimum is ${minFor(c.product_id, c.name)} ${c.unit}`)
+            .join("; "),
         );
       if (overStock.length > 0)
         throw new Error(
@@ -1535,6 +1564,10 @@ export function PosDialog({
       if (pickFromList && (!customerId || customerId === "walkin"))
         throw new Error(`Select the ${customerTypeLabel(customerType).toLowerCase()}`);
       const finalCustomer = !customerId || customerId === "walkin" ? null : customerId;
+      // A credit sale's balance has to sit on someone's account: a walk-in
+      // needs at least a name (create_sale() files a named walk-in as a customer).
+      if (isCredit && !isPr && !finalCustomer && !customerName.trim())
+        throw new Error("Enter the customer's name — a credit sale goes on their account");
       let displayName = customerName;
       if (finalCustomer) {
         const c = customers.data?.find((x) => x.id === finalCustomer);
@@ -1556,7 +1589,9 @@ export function PosDialog({
         customer_type: customerType,
         sales_rep_id: repMode ? salesRepId : null,
         is_pr: isPr,
-        remarks: editingSale?.remarks ?? null,
+        // The payment type travels in remarks; the accountant's confirmation
+        // starts from it (and can still change it).
+        remarks: saleRemarks,
         items: sellableCart.map((c) => ({
           product_id: c.product_id,
           quantity: c.quantity,
@@ -1599,6 +1634,7 @@ export function PosDialog({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const previewAdvance = Number(previewAccount.data?.summary.available_advance ?? 0);
   const previewInvoice = async () => {
     if (sellableCart.length === 0) {
       toast.error("Add at least one item to preview");
@@ -1632,9 +1668,15 @@ export function PosDialog({
         vat: 0,
         grand_total: isPr ? 0 : subtotal,
         amount_paid: 0,
-        balance: isPr ? 0 : subtotal,
+        // The advance is applied when the accountant confirms; the preview
+        // shows what that would leave.
+        credit_applied: isPr ? 0 : Math.min(previewAdvance, subtotal),
+        balance: isPr ? 0 : Math.max(subtotal - previewAdvance, 0),
+        advance_remaining: previewAccount.data
+          ? Math.max(previewAdvance - (isPr ? 0 : subtotal), 0)
+          : null,
         currency: settings.data?.currency ?? "NGN",
-        remarks: null,
+        remarks: saleRemarks,
         sales_person: salesPerson,
         is_pr: isPr,
       },
@@ -1681,14 +1723,16 @@ export function PosDialog({
                     <SelectItem
                       key={p.id}
                       value={p.id}
-                      disabled={effStock(p) < minSaleQty(p.name) || Number(p.unit_price) <= 0}
+                      disabled={effStock(p) < minFor(p.id, p.name) || Number(p.unit_price) <= 0}
                     >
                       {p.name}
                       {p.sku ? ` (${p.sku})` : ""} ·{" "}
                       {Number(p.unit_price) > 0 ? money(Number(p.unit_price)) : "no price set"} ·{" "}
                       {effStock(p) > 0
                         ? `${repMode ? "van" : "stock"} ${num(effStock(p))} ${p.unit}${
-                            effStock(p) < minSaleQty(p.name) ? ` (min ${minSaleQty(p.name)})` : ""
+                            effStock(p) < minFor(p.id, p.name)
+                              ? ` (min ${minFor(p.id, p.name)})`
+                              : ""
                           }`
                         : repMode
                           ? "not on van"
@@ -1760,10 +1804,10 @@ export function PosDialog({
                             Only {num(c.stock)} {c.unit} {repMode ? "on the van" : "in the store"} —{" "}
                             {num(c.quantity - c.stock)} too many
                           </div>
-                        ) : c.quantity > 0 && c.quantity < minSaleQty(c.name) ? (
+                        ) : c.quantity > 0 && c.quantity < minFor(c.product_id, c.name) ? (
                           <div className="flex items-center gap-1 text-xs font-medium text-destructive">
                             <AlertTriangle className="h-3 w-3" />
-                            Minimum {minSaleQty(c.name)} {c.unit}
+                            Minimum {minFor(c.product_id, c.name)} {c.unit}
                           </div>
                         ) : (
                           <div className="text-xs text-muted-foreground">
@@ -1779,8 +1823,8 @@ export function PosDialog({
                           className={over ? "h-8 border-destructive text-destructive" : "h-8"}
                         />
                       </TableCell>
-                      {/* Read-only: the unit price comes from Costing → Product Prices. */}
-                      <TableCell title="Set on the Costing page (Product Prices)">
+                      {/* Read-only: the unit price comes from Product Settings → Product Prices. */}
+                      <TableCell title="Set on Product Settings (Product Prices)">
                         {c.unit_price > 0 ? (
                           money(c.unit_price)
                         ) : (
@@ -1908,10 +1952,43 @@ export function PosDialog({
               </div>
             </>
           )}
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={isPr} onCheckedChange={(v) => setIsPr(!!v)} />
-            PR
-          </label>
+          {/* PR (free) and Credit (pay later) are either-or. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={isPr}
+                onCheckedChange={(v) => {
+                  setIsPr(!!v);
+                  if (v) setIsCredit(false);
+                }}
+              />
+              PR
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={isCredit}
+                onCheckedChange={(v) => {
+                  setIsCredit(!!v);
+                  if (v) setIsPr(false);
+                }}
+              />
+              Credit
+            </label>
+          </div>
+          {isPr && (
+            <p className="text-xs text-muted-foreground">
+              No minimum quantity on PR — any quantity from 1.
+            </p>
+          )}
+          {isCredit && (
+            <p className="rounded-md bg-primary/10 px-2 py-1 text-xs text-primary">
+              Credit sale — nothing paid now. When the accountant confirms, the balance goes on{" "}
+              {customerId === "walkin"
+                ? "the customer's account (enter their name)"
+                : "this customer's account"}
+              .
+            </p>
+          )}
           {customerType !== "marketer" && (
             <div>
               <Label className="text-xs">Marketer (van stock)</Label>
@@ -1972,7 +2049,7 @@ export function PosDialog({
           <p className="mr-auto flex items-center gap-1.5 text-sm font-medium text-destructive">
             <AlertTriangle className="h-4 w-4" />
             {underMin.length === 1 ? "1 item is" : `${underMin.length} items are`} below the minimum
-            quantity (sachet water 20, other products 5).
+            quantity (set on Product Settings → Selling Limits).
           </p>
         )}
         <Button

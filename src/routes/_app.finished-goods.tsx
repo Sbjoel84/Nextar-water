@@ -1517,7 +1517,7 @@ function ProductForm({
           <p className="col-span-2 text-xs text-muted-foreground">
             {editing
               ? `Selling price ${money(Number(editing.unit_price))} · cost price ${money(Number(editing.cost_price))} — set by approving a Costing sheet.`
-              : "Selling price and cost price are set on the Costing page when its sheet is approved."}
+              : "Selling price and cost price are set on the Product Settings page when its costing sheet is approved."}
           </p>
         </div>
         {editing && (

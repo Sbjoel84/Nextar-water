@@ -43,6 +43,7 @@ import { toast } from "sonner";
 import { Plus, Trash2, Ban, Check, X, Pencil, Droplet } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductPricesTab } from "@/components/costing/product-prices";
+import { SellingLimitsTab } from "@/components/costing/selling-limits";
 import { RefId } from "@/components/shared/ref-id";
 import { SearchBox } from "@/components/shared/search-box";
 import { matchesSearch, useSearchQuery } from "@/lib/search";
@@ -54,7 +55,9 @@ import {
 } from "@/lib/requisition-items";
 
 export const Route = createFileRoute("/_app/costing")({
-  head: () => ({ meta: [{ title: "Costing — FMIS" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({
+    meta: [{ title: "Product Settings — FMIS" }, { name: "robots", content: "noindex" }],
+  }),
   component: () => (
     <RequireAccess module="costing">
       <CostingPage />
@@ -433,9 +436,9 @@ function CostingPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const pageLabel = "Costing";
+  const pageLabel = "Product Settings";
   const pageDesc =
-    "What the company spends to produce each product: one day's raw materials at their cost per piece, labour wages, running cost (NEPA, diesel/fuel) and logistics with loading — projected over the month. Sheets are approved before the cost applies to the product.";
+    "Selling prices, selling limits, and what the company spends to produce each product: one day's raw materials at their cost per piece, labour wages, running cost (NEPA, diesel/fuel) and logistics with loading — projected over the month. Sheets are approved before the cost applies to the product.";
 
   return (
     <div className="space-y-6">
@@ -456,6 +459,7 @@ function CostingPage() {
         <TabsList>
           <TabsTrigger value="sheets">Costing Sheets</TabsTrigger>
           <TabsTrigger value="prices">Product Prices</TabsTrigger>
+          <TabsTrigger value="limits">Selling Limits</TabsTrigger>
         </TabsList>
         <TabsContent value="sheets" className="mt-4 space-y-6">
           <MonthlyProjection sheets={sheets.data ?? []} />
@@ -709,6 +713,9 @@ function CostingPage() {
         </TabsContent>
         <TabsContent value="prices" className="mt-4">
           {factoryId && <ProductPricesTab factoryId={factoryId} />}
+        </TabsContent>
+        <TabsContent value="limits" className="mt-4">
+          {factoryId && <SellingLimitsTab factoryId={factoryId} />}
         </TabsContent>
       </Tabs>
     </div>
