@@ -4,12 +4,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
 import { fmtDateTime } from "@/lib/format";
+import { openPrintPreview } from "@/lib/print-preview";
 import { BRAND_BLUE, CONTACT_LINE, TAGLINE } from "@/lib/letterhead";
 
 // "Print report" for whatever page or popup is open: the title, the tab and
 // filters in use, the summary figures and every table and card list currently
-// on screen, laid out as a plain black-on-white report. Buttons, icons and the empty action columns are dropped. Printing
-// goes through a hidden iframe, so the browser's dialog can also "Save as PDF".
+// on screen, laid out as a plain black-on-white report. Buttons, icons and the
+// empty action columns are dropped. It opens as a full-page preview with the
+// browser's print dialog, which can also "Save as PDF".
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -204,26 +206,7 @@ function usePrintReport() {
       toast.error("Nothing here to print yet");
       return;
     }
-    const frame = document.createElement("iframe");
-    frame.style.position = "fixed";
-    frame.style.width = "0";
-    frame.style.height = "0";
-    frame.style.border = "0";
-    document.body.appendChild(frame);
-    const doc = frame.contentDocument!;
-    doc.open();
-    doc.write(html);
-    doc.close();
-    const win = frame.contentWindow!;
-    win.onafterprint = () => frame.remove();
-    const print = () => {
-      win.focus();
-      win.print();
-    };
-    // The logo has to be in before the print dialog takes its picture.
-    const img = doc.querySelector("img");
-    if (!img || img.complete) print();
-    else img.onload = img.onerror = print;
+    openPrintPreview({ html });
   };
 }
 

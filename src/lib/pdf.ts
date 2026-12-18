@@ -1,4 +1,5 @@
 import jsPDF from "jspdf";
+import { openPrintPreview } from "@/lib/print-preview";
 import autoTable from "jspdf-autotable";
 import { money } from "./format";
 import { ADDRESS, BRAND_BLUE_RGB, CONTACT_LINE, PHONES, TAGLINE } from "./letterhead";
@@ -43,40 +44,17 @@ export type InvoiceData = {
 
 export type PdfAction = "download" | "print" | "preview";
 
-// "print" opens the browser's print dialog for the PDF, where the user picks
-// a printer or "Save as PDF" -- nothing is downloaded straight away. The PDF
-// is loaded into a hidden same-page frame rather than a new tab, so pop-up
-// blockers and "always download PDFs" browser settings can't get in the way.
-let printFrame: HTMLIFrameElement | null = null;
-
-function printPdf(doc: jsPDF) {
-  const url = URL.createObjectURL(doc.output("blob"));
-  printFrame?.remove();
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
-  frame.onload = () => {
-    // Give the browser's PDF viewer a moment to render before printing.
-    setTimeout(() => {
-      try {
-        frame.contentWindow?.focus();
-        frame.contentWindow?.print();
-      } catch {
-        // Browsers that can't print a framed PDF: show it in a tab with its
-        // own print prompt instead.
-        doc.autoPrint();
-        window.open(doc.output("bloburl"), "_blank");
-      }
-    }, 300);
-  };
-  frame.src = url;
-  document.body.appendChild(frame);
-  printFrame = frame;
+// "print" shows the PDF on a full page with the browser's print dialog over it,
+// where the user picks a printer or "Save as PDF" -- nothing is downloaded
+// straight away. It stays in this page, so pop-up blockers and "always download
+// PDFs" browser settings can't get in the way.
+function printPdf(doc: jsPDF, filename: string) {
+  openPrintPreview({ pdf: { url: URL.createObjectURL(doc.output("blob")), filename } });
 }
 
 export function outputPdf(doc: jsPDF, filename: string, action: PdfAction) {
   if (action === "download") doc.save(filename);
-  else if (action === "print") printPdf(doc);
+  else if (action === "print") printPdf(doc, filename);
   else window.open(doc.output("bloburl"), "_blank");
 }
 
