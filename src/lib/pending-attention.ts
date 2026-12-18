@@ -101,14 +101,6 @@ export function usePendingAttention() {
       .eq("review_status", "pending")
       .neq("received_by", uid ?? ""),
   );
-  const payroll = useCount("payroll", canApprove("payroll"), scope, () =>
-    supabase
-      .from("payroll")
-      .select("id", { count: "exact", head: true })
-      .eq("factory_id", scope.factoryId ?? "")
-      .eq("status", "pending_approval")
-      .neq("submitted_by", uid ?? ""),
-  );
   const stockRaw = useCount("stock-raw", canApprove("raw-materials"), scope, () =>
     supabase
       .from("stock_adjustment_requests")
@@ -259,7 +251,6 @@ export function usePendingAttention() {
       to: "/cash-ledger",
       query: payments,
     },
-    { key: "payroll", label: "Payroll runs awaiting approval", to: "/payroll", query: payroll },
     {
       key: "stock-raw",
       label: "Raw material write-offs pending",

@@ -1760,3 +1760,86 @@ export async function generateGoodsReceivedNotePdf(
 
   outputPdf(doc, `GRN-${opts.grn_number}.pdf`, action);
 }
+
+// The salary bank schedule the accountant sends to the bank: letterhead, then
+// one line per staff account with the month's net pay.
+export async function generateBankSchedulePdf(
+  data: {
+    company: {
+      name: string;
+      address?: string | null;
+      phone?: string | null;
+      email?: string | null;
+      logo_url?: string | null;
+    };
+    period: string;
+    rows: { name: string; account_number: string; net_pay: number; bank: string }[];
+  },
+  action: PdfAction = "print",
+) {
+  const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "landscape" });
+  const centre = doc.internal.pageSize.getWidth() / 2;
+  const { company } = data;
+  let y = (await drawLogoHeader(doc, company.logo_url, 28, 150, 72)) + 4;
+
+  const line = (text: string, size: number) => {
+    doc.setFontSize(size);
+    doc.text(text, centre, y, { align: "center" });
+    y += size + 3;
+  };
+  doc.setFont("times", "bold");
+  line(company.name, 14);
+  if (company.address) line(company.address, 10);
+  const contact = [
+    company.phone && `Tel: ${company.phone}`,
+    company.email && `Email: ${company.email}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  if (contact) line(contact, 10);
+  y += 14;
+  line(`STAFF SALARY TO BANK FOR ${data.period.toUpperCase()}`, 13);
+
+  const amount = (n: number) =>
+    n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  autoTable(doc, {
+    startY: y,
+    head: [["S/N", "Account Name", "Acct. Number", "Net Pay", "Bank"]],
+    body: data.rows.map((r, i) => [
+      i + 1,
+      r.name.toUpperCase(),
+      r.account_number,
+      amount(r.net_pay),
+      r.bank.toUpperCase(),
+    ]),
+    foot: [["", "TOTAL", "", amount(data.rows.reduce((s, r) => s + r.net_pay, 0)), ""]],
+    showFoot: "lastPage",
+    theme: "grid",
+    styles: {
+      font: "times",
+      fontStyle: "bold",
+      fontSize: 9,
+      textColor: 0,
+      lineColor: 40,
+      lineWidth: 0.5,
+    },
+    headStyles: { fillColor: [31, 116, 188], textColor: 255 },
+    footStyles: { fillColor: [232, 238, 245], textColor: 0 },
+    columnStyles: {
+      0: { cellWidth: 40 },
+      2: { cellWidth: 130, halign: "right" },
+      3: { cellWidth: 115, halign: "right" },
+      4: { cellWidth: 90 },
+    },
+    didParseCell: (cell) => {
+      if (cell.section === "foot" && cell.column.index === 3) cell.cell.styles.halign = "right";
+    },
+  });
+
+  const end = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+  doc.setFont("times", "normal");
+  doc.setFontSize(8);
+  doc.text(`Printed ${fmtDateTime(new Date())}`, 40, end + 14);
+
+  outputPdf(doc, `Bank-schedule-${data.period.replace(/\s+/g, "-")}.pdf`, action);
+}

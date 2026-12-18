@@ -214,20 +214,6 @@ function ApprovalsPage() {
     },
   });
 
-  const payroll = useQuery({
-    queryKey: ["approvals-payroll"],
-    enabled: canApprove("payroll"),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("payroll")
-        .select("id,net_salary,period_month,period_year,submitted_by,employees(full_name)")
-        .eq("status", "pending_approval")
-        .limit(50);
-      if (error) throw error;
-      return (data ?? []).filter((p: any) => p.submitted_by !== uid) as any[];
-    },
-  });
-
   const stockRaw = useQuery({
     queryKey: ["approvals-stock-raw"],
     enabled: canApprove("raw-materials"),
@@ -471,22 +457,6 @@ function ApprovalsPage() {
                 rows={(payments.data ?? []).map((p: any) => ({
                   key: p.id,
                   cells: [p.receipt_number, p.customers?.name ?? "—", money(Number(p.amount))],
-                }))}
-              />
-            )}
-            {canApprove("payroll") && (
-              <QueueCard
-                icon={Wallet}
-                title="Payroll"
-                to="/payroll"
-                empty="No payroll runs awaiting approval."
-                rows={(payroll.data ?? []).map((p: any) => ({
-                  key: p.id,
-                  cells: [
-                    p.employees?.full_name ?? "—",
-                    `${p.period_month}/${p.period_year}`,
-                    money(Number(p.net_salary)),
-                  ],
                 }))}
               />
             )}

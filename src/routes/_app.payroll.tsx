@@ -37,8 +37,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { money } from "@/lib/format";
 import { toast } from "sonner";
-import { Plus, Printer, FileDown, Wallet, Check, X, Send, Ban, Undo2 } from "lucide-react";
-import { generatePayslipPdf } from "@/lib/pdf";
+import { Plus, Printer, FileDown, Wallet, Send, Ban, Undo2 } from "lucide-react";
+import { generateBankSchedulePdf, generatePayslipPdf, type PdfAction } from "@/lib/pdf";
 import { RefId } from "@/components/shared/ref-id";
 import { SearchBox } from "@/components/shared/search-box";
 import { matchesSearch, useSearchQuery } from "@/lib/search";
@@ -131,17 +131,13 @@ function PayrollPage() {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
   const qc = useQueryClient();
-  const { canSubmit, canApprove, canReject, canPost, canCancel, canReverse } = usePermissions();
+  const { canSubmit, canPost, canCancel, canReverse } = usePermissions();
   // process_payroll() checks payroll:submit.
   const write = canSubmit("payroll");
-  const approve = canApprove("payroll");
-  const reject = canReject("payroll");
   const post = canPost("payroll");
   const cancel = canCancel("payroll");
   const reverse = canReverse("payroll");
   const [formOpen, setFormOpen] = useState(false);
-  const [approveTarget, setApproveTarget] = useState<PayrollRow | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<PayrollRow | null>(null);
   const [postTarget, setPostTarget] = useState<PayrollRow | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PayrollRow | null>(null);
   const [reverseTarget, setReverseTarget] = useState<PayrollRow | null>(null);
@@ -192,6 +188,84 @@ function PayrollPage() {
     .reduce((s, r) => s + Number(r.net_salary), 0);
   const invalidateAll = () => qc.invalidateQueries({ queryKey: ["payroll-list"] });
 
+  // Only approved or paid runs go to the bank.
+  const bankSchedule = async (action: PdfAction) => {
+    const all = list.data ?? [];
+    const ready = all.filter(
+      (r) => (r.status === "approved" || r.status === "posted") && Number(r.net_salary) > 0,
+    );
+    if (ready.length === 0) {
+      toast.error("Generate this month's payroll first");
+      return;
+    }
+    const rows = ready
+      .map((r) => ({
+        name: r.employees?.full_name ?? "—",
+        account_number: r.account_number ?? "",
+        net_pay: Number(r.net_salary),
+        bank: r.bank_name ?? "",
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const incomplete = rows.filter((r) => !r.account_number || !r.bank).length;
+    if (incomplete) toast.warning(`${incomplete} staff have no bank or account number`);
+    await generateBankSchedulePdf(
+      {
+        company: {
+          name: settings.data?.company_name ?? "Nextar",
+          address: settings.data?.address,
+          phone: settings.data?.phone,
+          email: settings.data?.email,
+          logo_url: settings.data?.logo_url,
+        },
+        period: `${MONTHS[month - 1]} ${year}`,
+        rows,
+      },
+      action,
+    );
+  };
+
+  // Active staff with a salary and no live run for the chosen month.
+  const due = (employees.data ?? []).filter(
+    (e) =>
+      [
+        e.basic_salary,
+        e.housing_allowance,
+        e.transport_allowance,
+        e.meal_allowance,
+        e.medical_allowance,
+        e.utilities_allowance,
+        e.other_allowances,
+      ].some((v) => Number(v ?? 0) > 0) &&
+      !(list.data ?? []).some(
+        (r) =>
+          r.employee_id === e.id && !["rejected", "cancelled", "reversed"].includes(r.status ?? ""),
+      ),
+  );
+  const generateAll = useMutation({
+    mutationFn: async () => {
+      const failed: string[] = [];
+      // One at a time: each run also schedules loan repayments and deductions.
+      for (const e of due) {
+        const { error } = await supabase.rpc("process_payroll", {
+          payload: {
+            factory_id: factoryId!,
+            employee_id: e.id,
+            period_month: month,
+            period_year: year,
+            payment_method: "transfer",
+          },
+        });
+        if (error) failed.push(`${e.full_name}: ${error.message}`);
+      }
+      return { made: due.length - failed.length, failed };
+    },
+    onSuccess: ({ made, failed }) => {
+      if (made) toast.success(`Payroll generated for ${made} staff`);
+      if (failed.length) toast.error(`${failed.length} not generated`, { description: failed[0] });
+    },
+    onSettled: () => invalidateAll(),
+  });
+
   const printPayslip = (r: PayrollRow, action: "print" | "download") => {
     generatePayslipPdf(
       {
@@ -239,14 +313,31 @@ function PayrollPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Payroll</h1>
           <p className="text-sm text-muted-foreground">
-            Monthly payroll runs, submitted for approval before payout.
+            Generate the month's payroll, print the bank schedule, then mark each run paid.
           </p>
         </div>
+        {write && (
+          <Button
+            className="ml-auto gap-2"
+            disabled={!list.data || due.length === 0 || generateAll.isPending}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Generate ${MONTHS[month - 1]} ${year} payroll for ${due.length} staff?`,
+                )
+              )
+                generateAll.mutate();
+            }}
+          >
+            <Wallet className="h-4 w-4" />
+            {generateAll.isPending ? "Generating…" : `Generate payroll (${due.length})`}
+          </Button>
+        )}
         {write && (
           <Dialog open={formOpen} onOpenChange={setFormOpen}>
             <DialogTrigger asChild>
               <Button className="gap-2">
-                <Plus className="h-4 w-4" /> Submit Payroll
+                <Plus className="h-4 w-4" /> Generate for one
               </Button>
             </DialogTrigger>
             {formOpen && factoryId && (
@@ -297,6 +388,25 @@ function PayrollPage() {
             <span className="font-semibold">{money(totalNet)}</span>
           </CardContent>
         </Card>
+        <div className="ml-auto flex gap-2">
+          <Button
+            variant="outline"
+            className="gap-2"
+            disabled={!list.data || settings.isLoading}
+            onClick={() => bankSchedule("print")}
+          >
+            <Printer className="h-4 w-4" /> Bank schedule
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            title="Download bank schedule PDF"
+            disabled={!list.data || settings.isLoading}
+            onClick={() => bankSchedule("download")}
+          >
+            <FileDown className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <Card className="rounded-2xl">
@@ -350,36 +460,16 @@ function PayrollPage() {
                     </TableCell>
                     <TableCell>
                       <Badge variant={statusBadge(r.status)} className="capitalize">
-                        {(r.status ?? "pending_approval").replace(/_/g, " ")}
+                        {r.status === "approved"
+                          ? "ready to pay"
+                          : r.status === "posted"
+                            ? "paid"
+                            : (r.status ?? "").replace(/_/g, " ")}
                       </Badge>
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        {r.status === "pending_approval" &&
-                          approve &&
-                          r.submitted_by !== currentUser.data && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Approve"
-                              onClick={() => setApproveTarget(r)}
-                            >
-                              <Check className="h-4 w-4 text-success" />
-                            </Button>
-                          )}
-                        {r.status === "pending_approval" &&
-                          reject &&
-                          r.submitted_by !== currentUser.data && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Reject"
-                              onClick={() => setRejectTarget(r)}
-                            >
-                              <X className="h-4 w-4 text-destructive" />
-                            </Button>
-                          )}
-                        {r.status === "approved" && post && r.submitted_by !== currentUser.data && (
+                        {r.status === "approved" && post && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -389,7 +479,7 @@ function PayrollPage() {
                             <Send className="h-4 w-4 text-success" />
                           </Button>
                         )}
-                        {(r.status === "pending_approval" || r.status === "approved") && cancel && (
+                        {r.status === "approved" && cancel && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -434,7 +524,7 @@ function PayrollPage() {
               {(list.data ?? []).length === 0 && (
                 <TableRow>
                   <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                    No payroll submitted for this period.
+                    No payroll generated for this period.
                   </TableCell>
                 </TableRow>
               )}
@@ -443,28 +533,6 @@ function PayrollPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={!!approveTarget} onOpenChange={(v) => !v && setApproveTarget(null)}>
-        {approveTarget && (
-          <ApprovePayrollDialog
-            row={approveTarget}
-            onDone={() => {
-              setApproveTarget(null);
-              invalidateAll();
-            }}
-          />
-        )}
-      </Dialog>
-      <Dialog open={!!rejectTarget} onOpenChange={(v) => !v && setRejectTarget(null)}>
-        {rejectTarget && (
-          <RejectPayrollDialog
-            row={rejectTarget}
-            onDone={() => {
-              setRejectTarget(null);
-              invalidateAll();
-            }}
-          />
-        )}
-      </Dialog>
       <Dialog open={!!postTarget} onOpenChange={(v) => !v && setPostTarget(null)}>
         {postTarget && (
           <PostPayrollDialog
@@ -525,41 +593,6 @@ function DeductionBreakdown({ row }: { row: PayrollRow }) {
         <span>{money(Number(row.gross_salary))}</span>
       </div>
     </div>
-  );
-}
-
-function ApprovePayrollDialog({ row, onDone }: { row: PayrollRow; onDone: () => void }) {
-  const submit = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc("approve_payroll", { p_id: row.id });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Payroll approved — post it next to mark paid");
-      onDone();
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>Approve Payroll — {row.employees?.full_name}</DialogTitle>
-      </DialogHeader>
-      <div className="grid gap-3">
-        <p className="text-sm text-muted-foreground">Net salary: {money(Number(row.net_salary))}</p>
-        <DeductionBreakdown row={row} />
-        <p className="text-sm text-muted-foreground">
-          This marks the payroll run reviewed. A post step (by you or someone else) still finalizes
-          payment.
-        </p>
-      </div>
-      <DialogFooter>
-        <Button disabled={submit.isPending} onClick={() => submit.mutate()}>
-          {submit.isPending ? "Approving…" : "Approve"}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
   );
 }
 
@@ -683,44 +716,6 @@ function ReversePayrollDialog({ row, onDone }: { row: PayrollRow; onDone: () => 
   );
 }
 
-function RejectPayrollDialog({ row, onDone }: { row: PayrollRow; onDone: () => void }) {
-  const [reason, setReason] = useState("");
-
-  const submit = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc("reject_payroll", {
-        p_id: row.id,
-        p_reason: reason || undefined,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Payroll rejected");
-      onDone();
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>Reject Payroll — {row.employees?.full_name}</DialogTitle>
-      </DialogHeader>
-      <div className="grid gap-3">
-        <div>
-          <Label>Reason</Label>
-          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </div>
-      </div>
-      <DialogFooter>
-        <Button variant="destructive" disabled={submit.isPending} onClick={() => submit.mutate()}>
-          {submit.isPending ? "Rejecting…" : "Reject"}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  );
-}
-
 function PayrollForm({
   factoryId,
   employees,
@@ -836,7 +831,7 @@ function PayrollForm({
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Payroll submitted for approval");
+      toast.success("Payroll generated");
       onDone();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -845,7 +840,7 @@ function PayrollForm({
   return (
     <DialogContent className="max-w-lg">
       <DialogHeader>
-        <DialogTitle>Submit Payroll</DialogTitle>
+        <DialogTitle>Generate Payroll</DialogTitle>
       </DialogHeader>
       <div className="grid gap-3 max-h-[70vh] overflow-y-auto pr-1">
         <div>
@@ -997,13 +992,12 @@ function PayrollForm({
           </Select>
         </div>
         <p className="text-xs text-muted-foreground">
-          This submits the payroll run for approval — it won't be marked paid until a different,
-          authorized reviewer approves it.
+          The run is ready to pay as soon as it is generated.
         </p>
       </div>
       <DialogFooter>
         <Button disabled={save.isPending || !employeeId} onClick={() => save.mutate()}>
-          {save.isPending ? "Submitting…" : "Submit for approval"}
+          {save.isPending ? "Generating…" : "Generate payroll"}
         </Button>
       </DialogFooter>
     </DialogContent>
