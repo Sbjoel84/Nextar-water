@@ -1,0 +1,595 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus, Printer, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
+import { useFactorySettings } from "@/lib/use-factory";
+import { useMyProfile } from "@/lib/use-my-profile";
+import { usePermissions } from "@/lib/permissions";
+import { logAudit } from "@/lib/audit";
+import { num } from "@/lib/format";
+import { generateLpoPdf, generateVoucherPdf } from "@/lib/voucher-pdf";
+import { amountInWords, padNumber, type LpoData, type VoucherData } from "@/lib/vouchers";
+import { DateInput } from "@/components/shared/date-input";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+type Kind = "voucher" | "lpo";
+type Doc = {
+  id: string;
+  number: number;
+  kind: string;
+  doc_date: string;
+  party: string;
+  total: number;
+  data: Json;
+};
+
+const COLUMNS = "id,kind,number,doc_date,party,total,data";
+const today = () => new Date().toLocaleDateString("en-CA");
+
+// One list per tab: payment vouchers, or local purchase orders.
+export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind: Kind }) {
+  const qc = useQueryClient();
+  const settings = useFactorySettings(factoryId);
+  const { canWrite } = usePermissions();
+  const canEdit = canWrite("payments") || canWrite("debts");
+  const [form, setForm] = useState<{ doc?: Doc } | null>(null);
+
+  const docs = useQuery({
+    queryKey: ["finance-documents", factoryId, kind],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("finance_documents")
+        .select(COLUMNS)
+        .eq("factory_id", factoryId)
+        .eq("kind", kind)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (error) throw error;
+      return data as Doc[];
+    },
+  });
+
+  const print = async (d: Doc) => {
+    const base = { number: d.number, date: d.doc_date, logo_url: settings.data?.logo_url };
+    try {
+      if (d.kind === "voucher")
+        await generateVoucherPdf({
+          ...(d.data as unknown as VoucherData),
+          ...base,
+          payee: d.party,
+        });
+      else await generateLpoPdf({ ...(d.data as unknown as LpoData), ...base, vendor: d.party });
+      logAudit({ action: "print", entity: "finance_documents", entityId: d.id, factoryId });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const saved = (d: Doc) => {
+    setForm(null);
+    qc.invalidateQueries({ queryKey: ["finance-documents", factoryId] });
+    print(d);
+  };
+
+  const rows = docs.data ?? [];
+  const title = kind === "voucher" ? "Payment vouchers" : "Local purchase orders (LPO)";
+  const partyHeading = kind === "voucher" ? "Payee" : "Vendor";
+
+  return (
+    <div className="space-y-4">
+      {docs.error && <p className="text-sm text-destructive">{docs.error.message}</p>}
+      <Card className="rounded-2xl">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle>{title}</CardTitle>
+          {canEdit && (
+            <Button size="sm" className="gap-2" onClick={() => setForm({})}>
+              <Plus className="h-4 w-4" /> {kind === "voucher" ? "New voucher" : "New LPO"}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>No.</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>{partyHeading}</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((d) => (
+                <TableRow key={d.id}>
+                  <TableCell className="tabular-nums">{padNumber(d.number)}</TableCell>
+                  <TableCell>{d.doc_date}</TableCell>
+                  <TableCell className="font-medium">{d.party}</TableCell>
+                  <TableCell className="text-right tabular-nums">{num(d.total)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right">
+                    <Button variant="ghost" size="icon" title="Print" onClick={() => print(d)}>
+                      <Printer className="h-4 w-4" />
+                    </Button>
+                    {canEdit && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Edit"
+                        onClick={() => setForm({ doc: d })}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!rows.length && (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-muted-foreground">
+                    {docs.isLoading ? "Loading…" : "None yet."}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={!!form} onOpenChange={(open) => !open && setForm(null)}>
+        {form && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+            {kind === "voucher" ? (
+              <VoucherForm factoryId={factoryId} doc={form.doc} onSaved={saved} />
+            ) : (
+              <LpoForm factoryId={factoryId} doc={form.doc} onSaved={saved} />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
+    </div>
+  );
+}
+
+type FormProps = { factoryId: string; doc?: Doc; onSaved: (d: Doc) => void };
+
+function useSave(kind: Kind, { factoryId, doc, onSaved }: FormProps) {
+  const [busy, setBusy] = useState(false);
+  const save = async (values: { doc_date: string; party: string; total: number; data: Json }) => {
+    setBusy(true);
+    const table = supabase.from("finance_documents");
+    const { data, error } = await (
+      doc
+        ? table.update(values).eq("id", doc.id)
+        : table.insert({ ...values, factory_id: factoryId, kind })
+    )
+      .select(COLUMNS)
+      .single();
+    setBusy(false);
+    if (error) return toast.error(error.message);
+    logAudit({
+      action: doc ? "update" : "create",
+      entity: "finance_documents",
+      entityId: data.id,
+      factoryId,
+      newValue: values,
+    });
+    onSaved(data as Doc);
+  };
+  return { save, busy };
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  ...props
+}: { label: string; value: string; onChange: (v: string) => void } & Omit<
+  React.ComponentProps<typeof Input>,
+  "value" | "onChange"
+>) {
+  return (
+    <div className="space-y-1">
+      <Label>{label}</Label>
+      <Input
+        aria-label={label}
+        {...props}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+function DateField(props: {
+  label: string;
+  value: string;
+  required?: boolean;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label>{props.label}</Label>
+      <DateInput
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        required={props.required}
+      />
+    </div>
+  );
+}
+
+function Choice(props: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label>{props.label}</Label>
+      <Select value={props.value} onValueChange={props.onChange}>
+        <SelectTrigger>
+          <SelectValue placeholder="Not set" />
+        </SelectTrigger>
+        <SelectContent>
+          {props.options.map((o) => (
+            <SelectItem key={o} value={o}>
+              {o}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function VoucherForm(props: FormProps) {
+  const { doc } = props;
+  const old = doc?.data as unknown as VoucherData | undefined;
+  const profile = useMyProfile();
+  const { save, busy } = useSave("voucher", props);
+  const [date, setDate] = useState(doc?.doc_date ?? today());
+  const [payee, setPayee] = useState(doc?.party ?? "");
+  const [bank, setBank] = useState(old?.bank_name ?? "");
+  const [account, setAccount] = useState(old?.account_number ?? "");
+  const [lines, setLines] = useState(
+    old?.lines.map((l) => ({ description: l.description, amount: String(l.amount) })) ?? [
+      { description: "", amount: "" },
+    ],
+  );
+  const [previous, setPrevious] = useState(String(old?.previous_payment || ""));
+  const [deductions, setDeductions] = useState(String(old?.deductions || ""));
+  const [category, setCategory] = useState(old?.category ?? "");
+  const [installment, setInstallment] = useState(old?.installment ?? "");
+  const [mode, setMode] = useState(old?.mode ?? "");
+  const [preparedBy, setPreparedBy] = useState(old?.prepared_by);
+  const prepared = preparedBy ?? profile.data?.name ?? "";
+
+  const gross = lines.reduce((s, l) => s + Number(l.amount || 0), 0);
+  const net = gross - Number(previous || 0) - Number(deductions || 0);
+  const setLine = (i: number, patch: Partial<(typeof lines)[number]>) =>
+    setLines(lines.map((l, n) => (n === i ? { ...l, ...patch } : l)));
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const filled = lines.filter((l) => l.description.trim() || l.amount);
+    if (!payee.trim()) return toast.error("Enter the payee name");
+    if (!filled.length || filled.some((l) => !l.description.trim() || !(Number(l.amount) > 0)))
+      return toast.error("Each line needs a description and an amount");
+    if (net < 0) return toast.error("Deductions are more than the gross amount");
+    const data: VoucherData = {
+      bank_name: bank.trim(),
+      account_number: account.trim(),
+      lines: filled.map((l) => ({ description: l.description.trim(), amount: Number(l.amount) })),
+      previous_payment: Number(previous || 0),
+      deductions: Number(deductions || 0),
+      category: category.trim(),
+      installment,
+      mode,
+      prepared_by: prepared.trim(),
+    };
+    save({ doc_date: date, party: payee.trim(), total: net, data });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle>
+          {doc ? `Payment voucher ${padNumber(doc.number)}` : "New payment voucher"}
+        </DialogTitle>
+        <DialogDescription>
+          Audit, authorisation and the bank reference are filled in by hand on the printout.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Payee name" value={payee} onChange={setPayee} />
+        <DateField label="Date" value={date} onChange={setDate} required />
+        <Field label="Bank name" value={bank} onChange={setBank} />
+        <Field label="Account number" value={account} onChange={setAccount} inputMode="numeric" />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Payment description and amount (₦)</Label>
+        {lines.map((l, i) => (
+          <div key={i} className="flex gap-2">
+            <Input
+              aria-label="Description"
+              placeholder="Being payment for…"
+              value={l.description}
+              onChange={(e) => setLine(i, { description: e.target.value })}
+            />
+            <Input
+              aria-label="Amount"
+              placeholder="Amount"
+              className="w-36"
+              type="number"
+              min="0"
+              step="0.01"
+              value={l.amount}
+              onChange={(e) => setLine(i, { amount: e.target.value })}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Remove line"
+              disabled={lines.length === 1}
+              onClick={() => setLines(lines.filter((_, n) => n !== i))}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="gap-2"
+          onClick={() => setLines([...lines, { description: "", amount: "" }])}
+        >
+          <Plus className="h-4 w-4" /> Add line
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field
+          label="Less: previous payment"
+          value={previous}
+          onChange={setPrevious}
+          type="number"
+          min="0"
+          step="0.01"
+        />
+        <Field
+          label="Less: WHT / deductions"
+          value={deductions}
+          onChange={setDeductions}
+          type="number"
+          min="0"
+          step="0.01"
+        />
+        <Field label="Expense category / GL code" value={category} onChange={setCategory} />
+        <Field label="Prepared by" value={prepared} onChange={setPreparedBy} />
+        <Choice
+          label="Installment"
+          value={installment}
+          onChange={setInstallment}
+          options={["1st Installment", "2nd Installment", "3rd Installment", "Final Payment"]}
+        />
+        <Choice
+          label="Mode of payment"
+          value={mode}
+          onChange={setMode}
+          options={["Bank Transfer", "Cash", "Cheque"]}
+        />
+      </div>
+
+      <div className="rounded-lg bg-muted p-3 text-sm">
+        <p>
+          Gross ₦{num(gross)} · <span className="font-semibold">Net to pay ₦{num(net)}</span>
+        </p>
+        <p className="text-muted-foreground">{amountInWords(net)}</p>
+      </div>
+      <DialogFooter>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save and print"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function LpoForm(props: FormProps) {
+  const { doc } = props;
+  const old = doc?.data as unknown as LpoData | undefined;
+  const profile = useMyProfile();
+  const { save, busy } = useSave("lpo", props);
+  const blank = { description: "", qty: "", uom: "", unit_price: "", amount: "" };
+  const [date, setDate] = useState(doc?.doc_date ?? today());
+  const [requestedBy, setRequestedBy] = useState(old?.requested_by ?? "");
+  const [delivery, setDelivery] = useState(old?.delivery_date ?? "");
+  const [vendor, setVendor] = useState(doc?.party ?? "");
+  const [address, setAddress] = useState(old?.address ?? "");
+  const [contact, setContact] = useState(old?.contact_person ?? "");
+  const [phone, setPhone] = useState(old?.phone ?? "");
+  const [items, setItems] = useState(
+    old?.items.map((it) => ({
+      description: it.description,
+      qty: String(it.qty || ""),
+      uom: it.uom,
+      unit_price: String(it.unit_price || ""),
+      amount: String(it.amount),
+    })) ?? [blank],
+  );
+  const [preparedBy, setPreparedBy] = useState(old?.prepared_by);
+  const prepared = preparedBy ?? profile.data?.name ?? "";
+  const total = items.reduce((s, it) => s + Number(it.amount || 0), 0);
+
+  // Quantity × unit price fills the amount; it can also be typed on its own.
+  const setItem = (i: number, patch: Partial<typeof blank>) =>
+    setItems(
+      items.map((it, n) => {
+        if (n !== i) return it;
+        const next = { ...it, ...patch };
+        if (("qty" in patch || "unit_price" in patch) && next.qty && next.unit_price)
+          next.amount = String(Math.round(Number(next.qty) * Number(next.unit_price) * 100) / 100);
+        return next;
+      }),
+    );
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const filled = items.filter((it) => it.description.trim() || it.amount);
+    if (!vendor.trim()) return toast.error("Enter the vendor's name");
+    if (!filled.length || filled.some((it) => !it.description.trim() || !(Number(it.amount) > 0)))
+      return toast.error("Each item needs a description and an amount");
+    const data: LpoData = {
+      requested_by: requestedBy.trim(),
+      delivery_date: delivery,
+      address: address.trim(),
+      contact_person: contact.trim(),
+      phone: phone.trim(),
+      items: filled.map((it) => ({
+        description: it.description.trim(),
+        qty: Number(it.qty || 0),
+        uom: it.uom.trim(),
+        unit_price: Number(it.unit_price || 0),
+        amount: Number(it.amount),
+      })),
+      prepared_by: prepared.trim(),
+    };
+    save({ doc_date: date, party: vendor.trim(), total, data });
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle>
+          {doc ? `LPO ${padNumber(doc.number)}` : "New local purchase order"}
+        </DialogTitle>
+        <DialogDescription>
+          Review and approval signatures are done by hand on the printout.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <DateField label="Date" value={date} onChange={setDate} required />
+        <Field label="Requested by" value={requestedBy} onChange={setRequestedBy} />
+        <DateField label="Delivery date" value={delivery} onChange={setDelivery} />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Company's name" value={vendor} onChange={setVendor} />
+        <Field label="Address" value={address} onChange={setAddress} />
+        <Field label="Contact person" value={contact} onChange={setContact} />
+        <Field label="Phone" value={phone} onChange={setPhone} type="tel" />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Items to be supplied</Label>
+        {items.map((it, i) => (
+          <div
+            key={i}
+            className="grid grid-cols-4 gap-2 sm:grid-cols-[1fr_5rem_6rem_7rem_8rem_2.5rem]"
+          >
+            <Input
+              className="col-span-4 sm:col-span-1"
+              aria-label="Item description"
+              placeholder="Item description"
+              value={it.description}
+              onChange={(e) => setItem(i, { description: e.target.value })}
+            />
+            <Input
+              aria-label="Quantity"
+              placeholder="Qty"
+              type="number"
+              min="0"
+              step="any"
+              value={it.qty}
+              onChange={(e) => setItem(i, { qty: e.target.value })}
+            />
+            <Input
+              aria-label="Unit of measure"
+              placeholder="UOM"
+              value={it.uom}
+              onChange={(e) => setItem(i, { uom: e.target.value })}
+            />
+            <Input
+              aria-label="Unit price"
+              placeholder="Unit price"
+              type="number"
+              min="0"
+              step="0.01"
+              value={it.unit_price}
+              onChange={(e) => setItem(i, { unit_price: e.target.value })}
+            />
+            <Input
+              aria-label="Amount"
+              placeholder="Amount"
+              type="number"
+              min="0"
+              step="0.01"
+              value={it.amount}
+              onChange={(e) => setItem(i, { amount: e.target.value })}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Remove item"
+              disabled={items.length === 1}
+              onClick={() => setItems(items.filter((_, n) => n !== i))}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="gap-2"
+          onClick={() => setItems([...items, blank])}
+        >
+          <Plus className="h-4 w-4" /> Add item
+        </Button>
+      </div>
+
+      <Field label="Prepared by" value={prepared} onChange={setPreparedBy} />
+      <div className="rounded-lg bg-muted p-3 text-sm">
+        <p className="font-semibold">Total ₦{num(total)}</p>
+        <p className="text-muted-foreground">{amountInWords(total)}</p>
+      </div>
+      <DialogFooter>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save and print"}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

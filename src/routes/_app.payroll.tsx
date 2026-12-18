@@ -102,6 +102,8 @@ type PayrollRow = {
     employee_code: string | null;
     department: string | null;
     position: string | null;
+    bank_name: string | null;
+    account_number: string | null;
   } | null;
 };
 
@@ -167,7 +169,9 @@ function PayrollPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("payroll")
-        .select("*, employees(full_name,employee_code,department,position)")
+        .select(
+          "*, employees(full_name,employee_code,department,position,bank_name,account_number)",
+        )
         .eq("factory_id", factoryId!)
         .eq("period_month", month)
         .eq("period_year", year)
@@ -203,9 +207,9 @@ function PayrollPage() {
     const rows = ready
       .map((r) => ({
         name: r.employees?.full_name ?? "—",
-        account_number: r.account_number ?? "",
+        account_number: r.employees?.account_number || r.account_number || "",
         net_pay: Number(r.net_salary),
-        bank: r.bank_name ?? "",
+        bank: r.employees?.bank_name || r.bank_name || "",
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const incomplete = rows.filter((r) => !r.account_number || !r.bank).length;

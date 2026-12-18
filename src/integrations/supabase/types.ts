@@ -33,6 +33,45 @@ export type Database = {
   };
   public: {
     Tables: {
+      finance_documents: {
+        Row: {
+          id: string;
+          factory_id: string;
+          kind: string;
+          number: number;
+          doc_date: string;
+          party: string;
+          total: number;
+          data: Json;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          factory_id: string;
+          kind: string;
+          number?: number;
+          doc_date: string;
+          party: string;
+          total?: number;
+          data?: Json;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          factory_id?: string;
+          kind?: string;
+          number?: number;
+          doc_date?: string;
+          party?: string;
+          total?: number;
+          data?: Json;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       audit_logs: {
         Row: {
           action: string;
@@ -4145,6 +4184,10 @@ export type Database = {
       };
     };
     Functions: {
+      get_factory_report: {
+        Args: { p_factory_id: string; p_from: string; p_to: string };
+        Returns: Json;
+      };
       admin_provision_user: {
         Args: {
           p_department?: string;

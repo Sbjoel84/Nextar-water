@@ -21,6 +21,7 @@ import {
   postedSalesRows,
 } from "@/lib/metric-queries";
 import { exportCsv } from "@/lib/export";
+import { FactoryReport } from "@/components/finance/factory-report";
 import { generateReportPdf } from "@/lib/pdf";
 import { useFactorySettings } from "@/lib/use-factory";
 import { CustomerAccountsCard } from "@/components/dashboards/customer-accounts";
@@ -423,6 +424,7 @@ export function FinanceOverview({ factoryId }: { factoryId: string }) {
           <TabsTrigger value="products-sold">Products Sold</TabsTrigger>
           <TabsTrigger value="marketers">Marketer Accounts</TabsTrigger>
           <TabsTrigger value="accumulated-sales">Monthly Accumulated Sales</TabsTrigger>
+          <TabsTrigger value="report">Report</TabsTrigger>
         </TabsList>
 
         <TabsContent value="products-sold" className="mt-4">
@@ -435,6 +437,10 @@ export function FinanceOverview({ factoryId }: { factoryId: string }) {
 
         <TabsContent value="accumulated-sales" className="mt-4">
           <MonthlyAccumulatedSalesCard factoryId={factoryId} />
+        </TabsContent>
+
+        <TabsContent value="report" className="mt-4">
+          <FactoryReport factoryId={factoryId} />
         </TabsContent>
 
         <TabsContent value="overview" className="mt-4 space-y-6">

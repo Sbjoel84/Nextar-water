@@ -74,7 +74,7 @@ function printPdf(doc: jsPDF) {
   printFrame = frame;
 }
 
-function outputPdf(doc: jsPDF, filename: string, action: PdfAction) {
+export function outputPdf(doc: jsPDF, filename: string, action: PdfAction) {
   if (action === "download") doc.save(filename);
   else if (action === "print") printPdf(doc);
   else window.open(doc.output("bloburl"), "_blank");
@@ -146,7 +146,7 @@ async function resolveLogo(
 // and returns the y-coordinate the rest of the header should start from --
 // `baseTop` unchanged when there's no logo, pushed down by the logo's height
 // (capped to maxW x maxH) plus a gap when there is one.
-async function drawLogoHeader(
+export async function drawLogoHeader(
   doc: jsPDF,
   logoUrl: string | null | undefined,
   baseTop: number,
@@ -1746,6 +1746,15 @@ export async function generateGoodsReceivedNotePdf(
 
 // The salary bank schedule the accountant sends to the bank: letterhead, then
 // one line per staff account with the month's net pay.
+// The columns the bank asks for, in its order. Used by the print and the CSV.
+export const BANK_SCHEDULE_HEADINGS = [
+  "Beneficiary Bank Code",
+  "Beneficiary Account Number",
+  "Beneficiary Name",
+  "Amount",
+  "Narration",
+] as const;
+
 export async function generateBankSchedulePdf(
   data: {
     company: {
@@ -1760,9 +1769,9 @@ export async function generateBankSchedulePdf(
       name: string;
       account_number: string;
       net_pay: number;
-      bank: string;
-      sort_code?: string;
+      bank_code: string;
     }[];
+    narration: string;
   },
   action: PdfAction = "print",
 ) {
@@ -1786,16 +1795,15 @@ export async function generateBankSchedulePdf(
     n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   autoTable(doc, {
     startY: y,
-    head: [["S/N", "Account Name", "Acct. Number", "Net Pay", "Bank", "Sort Code"]],
-    body: data.rows.map((r, i) => [
-      i + 1,
-      r.name.toUpperCase(),
+    head: [[...BANK_SCHEDULE_HEADINGS]],
+    body: data.rows.map((r) => [
+      r.bank_code,
       r.account_number,
+      r.name.toUpperCase(),
       amount(r.net_pay),
-      r.bank.toUpperCase(),
-      r.sort_code ?? "",
+      data.narration,
     ]),
-    foot: [["", "TOTAL", "", amount(data.rows.reduce((s, r) => s + r.net_pay, 0)), "", ""]],
+    foot: [["", "", "TOTAL", amount(data.rows.reduce((s, r) => s + r.net_pay, 0)), ""]],
     showFoot: "lastPage",
     theme: "grid",
     styles: {
@@ -1809,11 +1817,10 @@ export async function generateBankSchedulePdf(
     headStyles: { fillColor: BRAND_BLUE_RGB, textColor: 255 },
     footStyles: { fillColor: [232, 238, 245], textColor: 0 },
     columnStyles: {
-      0: { cellWidth: 40 },
-      2: { cellWidth: 130, halign: "right" },
-      3: { cellWidth: 115, halign: "right" },
-      4: { cellWidth: 90 },
-      5: { cellWidth: 90 },
+      0: { cellWidth: 100 },
+      1: { cellWidth: 120 },
+      3: { cellWidth: 100, halign: "right" },
+      4: { cellWidth: 180 },
     },
     didParseCell: (cell) => {
       if (cell.section === "foot" && cell.column.index === 3) cell.cell.styles.halign = "right";
