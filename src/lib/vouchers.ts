@@ -7,6 +7,7 @@ export type VoucherData = {
   category: string;
   installment: string;
   mode: string;
+  cheque_number?: string;
   prepared_by: string;
 };
 
@@ -16,6 +17,8 @@ export type LpoData = {
   address: string;
   contact_person: string;
   phone: string;
+  mode?: string;
+  cheque_number?: string;
   items: { description: string; qty: number; uom: string; unit_price: number; amount: number }[];
   prepared_by: string;
 };

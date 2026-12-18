@@ -150,6 +150,7 @@ export async function generateVoucherPdf(
     v.installment,
   );
   column("MODE OF PAYMENT", LEFT + 150, ["Bank Transfer", "Cash", "Cheque"], v.mode);
+  if (v.cheque_number) doc.text(`Cheque No: ${v.cheque_number}`, LEFT + 150, y + 63);
   column(
     "AUDIT CHECKLIST (Internal Control)",
     LEFT + 295,
@@ -224,6 +225,11 @@ export async function generateLpoPdf(
   field(doc, "Contact Person", v.contact_person, LEFT, y, half);
   field(doc, "Phone", v.phone, LEFT + half + 10, y, half);
   y += 34;
+  if (v.mode) {
+    field(doc, "Mode of Payment", v.mode, LEFT, y, half);
+    if (v.cheque_number) field(doc, "Cheque No.", v.cheque_number, LEFT + half + 10, y, half);
+    y += 34;
+  }
 
   const total = v.items.reduce((s, it) => s + it.amount, 0);
   const end = { halign: "right" as const };

@@ -270,6 +270,28 @@ function Choice(props: {
   );
 }
 
+// The cheque number box only shows when payment is by cheque.
+function PaymentMode(props: {
+  mode: string;
+  onMode: (v: string) => void;
+  cheque: string;
+  onCheque: (v: string) => void;
+}) {
+  return (
+    <>
+      <Choice
+        label="Mode of payment"
+        value={props.mode}
+        onChange={props.onMode}
+        options={["Bank Transfer", "Cash", "Cheque"]}
+      />
+      {props.mode === "Cheque" && (
+        <Field label="Cheque number" value={props.cheque} onChange={props.onCheque} />
+      )}
+    </>
+  );
+}
+
 function VoucherForm(props: FormProps) {
   const { doc } = props;
   const old = doc?.data as unknown as VoucherData | undefined;
@@ -289,6 +311,7 @@ function VoucherForm(props: FormProps) {
   const [category, setCategory] = useState(old?.category ?? "");
   const [installment, setInstallment] = useState(old?.installment ?? "");
   const [mode, setMode] = useState(old?.mode ?? "");
+  const [cheque, setCheque] = useState(old?.cheque_number ?? "");
   const [preparedBy, setPreparedBy] = useState(old?.prepared_by);
   const prepared = preparedBy ?? profile.data?.name ?? "";
 
@@ -313,6 +336,7 @@ function VoucherForm(props: FormProps) {
       category: category.trim(),
       installment,
       mode,
+      cheque_number: mode === "Cheque" ? cheque.trim() : "",
       prepared_by: prepared.trim(),
     };
     save({ doc_date: date, party: payee.trim(), total: net, data });
@@ -403,12 +427,7 @@ function VoucherForm(props: FormProps) {
           onChange={setInstallment}
           options={["1st Installment", "2nd Installment", "3rd Installment", "Final Payment"]}
         />
-        <Choice
-          label="Mode of payment"
-          value={mode}
-          onChange={setMode}
-          options={["Bank Transfer", "Cash", "Cheque"]}
-        />
+        <PaymentMode mode={mode} onMode={setMode} cheque={cheque} onCheque={setCheque} />
       </div>
 
       <div className="rounded-lg bg-muted p-3 text-sm">
@@ -439,6 +458,8 @@ function LpoForm(props: FormProps) {
   const [address, setAddress] = useState(old?.address ?? "");
   const [contact, setContact] = useState(old?.contact_person ?? "");
   const [phone, setPhone] = useState(old?.phone ?? "");
+  const [mode, setMode] = useState(old?.mode ?? "");
+  const [cheque, setCheque] = useState(old?.cheque_number ?? "");
   const [items, setItems] = useState(
     old?.items.map((it) => ({
       description: it.description,
@@ -476,6 +497,8 @@ function LpoForm(props: FormProps) {
       address: address.trim(),
       contact_person: contact.trim(),
       phone: phone.trim(),
+      mode,
+      cheque_number: mode === "Cheque" ? cheque.trim() : "",
       items: filled.map((it) => ({
         description: it.description.trim(),
         qty: Number(it.qty || 0),
@@ -508,6 +531,7 @@ function LpoForm(props: FormProps) {
         <Field label="Address" value={address} onChange={setAddress} />
         <Field label="Contact person" value={contact} onChange={setContact} />
         <Field label="Phone" value={phone} onChange={setPhone} type="tel" />
+        <PaymentMode mode={mode} onMode={setMode} cheque={cheque} onCheque={setCheque} />
       </div>
 
       <div className="space-y-2">
