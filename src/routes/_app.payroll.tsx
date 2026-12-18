@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireAccess } from "@/components/layout/require-access";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
@@ -39,6 +39,7 @@ import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { Plus, Printer, FileDown, Wallet, Send, Ban, Undo2 } from "lucide-react";
 import { generatePayslipPdf } from "@/lib/pdf";
+import { monthPay } from "@/lib/salary";
 import { RefId } from "@/components/shared/ref-id";
 import { SearchBox } from "@/components/shared/search-box";
 import { matchesSearch, useSearchQuery } from "@/lib/search";
@@ -68,6 +69,12 @@ type Employee = {
   medical_allowance: number | null;
   utilities_allowance?: number | null;
   other_allowances: number | null;
+  milk_allowance?: number | null;
+  bonus?: number | null;
+  weekly_allowance?: number | null;
+  proposed_salary?: number | null;
+  days_worked?: number | null;
+  total_days?: number | null;
   bank_name: string | null;
   account_number: string | null;
 };
@@ -220,15 +227,7 @@ function PayrollPage() {
   // Active staff with a salary and no live run for the chosen month.
   const due = (employees.data ?? []).filter(
     (e) =>
-      [
-        e.basic_salary,
-        e.housing_allowance,
-        e.transport_allowance,
-        e.meal_allowance,
-        e.medical_allowance,
-        e.utilities_allowance,
-        e.other_allowances,
-      ].some((v) => Number(v ?? 0) > 0) &&
+      monthPay(e) > 0 &&
       !(list.data ?? []).some(
         (r) =>
           r.employee_id === e.id && !["rejected", "cancelled", "reversed"].includes(r.status ?? ""),
@@ -793,13 +792,17 @@ function PayrollForm({
   const utilities = Number(selected?.utilities_allowance ?? 0);
   const otherAllow = Number(selected?.other_allowances ?? 0);
 
-  const gross = useMemo(
-    () => basic + housing + transport + meal + medical + utilities + otherAllow + overtime,
-    [basic, housing, transport, meal, medical, utilities, otherAllow, overtime],
-  );
-  const net = useMemo(
-    () => Math.max(gross - paye - pension - loanTotal - advance - otherDed - adjTotal, 0),
-    [gross, paye, pension, loanTotal, advance, otherDed, adjTotal],
+  const pay = selected ? monthPay(selected) : 0;
+  const gross = pay + overtime;
+  const daysWorked = Number(selected?.days_worked ?? 26);
+  const totalDays = Number(selected?.total_days ?? 26);
+  const daysDed =
+    totalDays > 0 && daysWorked < totalDays
+      ? Math.round(pay * (1 - daysWorked / totalDays) * 100) / 100
+      : 0;
+  const net = Math.max(
+    gross - paye - pension - loanTotal - advance - otherDed - adjTotal - daysDed,
+    0,
   );
 
   const selectEmployee = (id: string) => {
@@ -856,8 +859,8 @@ function PayrollForm({
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Basic salary and allowances are pulled from the employee record and recomputed on the
-          server — they can't be edited here.
+          Pay is pulled from the employee record: the approved salary plus milk, bonus and weekly
+          allowance. Change it on the Employees page.
         </p>
         <div className="grid grid-cols-3 gap-3">
           <div>
@@ -902,6 +905,12 @@ function PayrollForm({
           <span>Gross salary</span>
           <span>{money(gross)}</span>
         </div>
+        {daysDed > 0 && (
+          <div className="flex justify-between px-2 text-sm text-muted-foreground">
+            <span>Days not worked</span>
+            <span>-{money(daysDed)}</span>
+          </div>
+        )}
 
         {employeeId && (loanLines.length > 0 || (periodDeductions.data ?? []).length > 0) && (
           <div className="rounded-md border p-3 text-sm space-y-1.5">

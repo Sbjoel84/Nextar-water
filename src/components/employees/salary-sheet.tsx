@@ -4,6 +4,7 @@ import { FileDown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { exportCsv } from "@/lib/export";
 import { fmtDate, num } from "@/lib/format";
+import { monthPay } from "@/lib/salary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -163,7 +164,7 @@ export function SalarySheet({
       const milk = Number(e.milk_allowance ?? 0);
       const bonus = Number(e.bonus ?? 0);
       const weekly = Number(e.weekly_allowance ?? 0);
-      const grossTotal = gross + milk + bonus + weekly;
+      const grossTotal = monthPay(e);
       const taken = {
         absent: sum("absent"),
         advance: sum("advance"),

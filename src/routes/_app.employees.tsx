@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireAccess } from "@/components/layout/require-access";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId } from "@/lib/use-factory";
@@ -493,6 +493,14 @@ function EmployeeForm({
   const [bonus, setBonus] = useState(Number(editing?.bonus ?? 0));
   const [weekly, setWeekly] = useState(Number(editing?.weekly_allowance ?? 0));
   const [proposed, setProposed] = useState(Number(editing?.proposed_salary ?? 0));
+  // A change to basic or an allowance moves an approved salary by the same amount.
+  const parts = basicSalary + housing + transport + meal + medical + utilities + otherAllow;
+  const lastParts = useRef(parts);
+  useEffect(() => {
+    const change = parts - lastParts.current;
+    lastParts.current = parts;
+    if (change) setProposed((p) => (p > 0 ? Math.max(p + change, 0) : p));
+  }, [parts]);
   const [daysWorked, setDaysWorked] = useState(Number(editing?.days_worked ?? 26));
   const [totalDays, setTotalDays] = useState(Number(editing?.total_days ?? 26));
   const [photoFile, setPhotoFile] = useState<File | null>(null);
