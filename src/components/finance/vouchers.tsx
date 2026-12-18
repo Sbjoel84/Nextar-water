@@ -9,9 +9,10 @@ import { useFactorySettings } from "@/lib/use-factory";
 import { useMyProfile } from "@/lib/use-my-profile";
 import { usePermissions } from "@/lib/permissions";
 import { logAudit } from "@/lib/audit";
-import { num } from "@/lib/format";
+import { fmtDate, num } from "@/lib/format";
 import { fetchAll } from "@/lib/metrics";
 import { generateLpoPdf, generateVoucherPdf } from "@/lib/voucher-pdf";
+import { generateReportPdf } from "@/lib/pdf";
 import { amountInWords, padNumber, type LpoData, type VoucherData } from "@/lib/vouchers";
 import { DateInput } from "@/components/shared/date-input";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,9 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
   const { canWrite } = usePermissions();
   const canEdit = canWrite("payments") || canWrite("debts");
   const [form, setForm] = useState<{ doc?: Doc } | null>(null);
+  // The period listed and printed: this month so far, until changed.
+  const [fromDate, setFromDate] = useState(() => format(startOfMonth(new Date()), "yyyy-MM-dd"));
+  const [toDate, setToDate] = useState(today);
 
   const docs = useQuery({
     queryKey: ["finance-documents", factoryId, kind],
@@ -124,6 +128,46 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
     };
   });
 
+  const listed = rows
+    .filter((d) => d.doc_date >= fromDate && d.doc_date <= toDate)
+    .sort((a, b) => b.doc_date.localeCompare(a.doc_date) || b.number - a.number);
+  const listedTotal = listed.reduce((sum, d) => sum + Number(d.total), 0);
+
+  const printPeriod = async () => {
+    const details = (d: Doc) =>
+      d.kind === "voucher"
+        ? (d.data as unknown as VoucherData).lines.map((l) => l.description).join("; ")
+        : (d.data as unknown as LpoData).items.map((it) => it.description).join("; ");
+    try {
+      await generateReportPdf(
+        `${title}, ${fmtDate(fromDate)} to ${fmtDate(toDate)}`,
+        [
+          { key: "number", label: "No." },
+          { key: "date", label: "Date" },
+          { key: "party", label: partyHeading },
+          { key: "details", label: "Details" },
+          { key: "amount", label: "Amount (N)" },
+        ],
+        [
+          // Oldest first, as in a booklet.
+          ...[...listed].reverse().map((d) => ({
+            number: padNumber(d.number),
+            date: fmtDate(d.doc_date),
+            party: d.party,
+            details: details(d),
+            amount: num(d.total),
+          })),
+          { number: "", date: "", party: "TOTAL", details: "", amount: num(listedTotal) },
+        ],
+        "print",
+        { name: settings.data?.company_name, logo_url: settings.data?.logo_url },
+      );
+      logAudit({ action: "print", entity: "finance_documents", factoryId });
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {docs.error && <p className="text-sm text-destructive">{docs.error.message}</p>}
@@ -153,6 +197,25 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
           )}
         </CardHeader>
         <CardContent className="overflow-x-auto">
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <DateField label="From" value={fromDate} onChange={setFromDate} required />
+            </div>
+            <div className="w-44">
+              <DateField label="To" value={toDate} onChange={setToDate} required />
+            </div>
+            <Button
+              variant="outline"
+              className="gap-2"
+              disabled={!listed.length}
+              onClick={printPeriod}
+            >
+              <Printer className="h-4 w-4" /> Print
+            </Button>
+            <p className="ml-auto text-sm font-semibold tabular-nums">
+              {listed.length} listed · ₦{num(listedTotal)}
+            </p>
+          </div>
           <Table>
             <TableHeader>
               <TableRow>
@@ -164,7 +227,7 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((d) => (
+              {listed.map((d) => (
                 <TableRow key={d.id}>
                   <TableCell className="tabular-nums">{padNumber(d.number)}</TableCell>
                   <TableCell>{d.doc_date}</TableCell>
@@ -187,10 +250,10 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
                   </TableCell>
                 </TableRow>
               ))}
-              {!rows.length && (
+              {!listed.length && (
                 <TableRow>
                   <TableCell colSpan={5} className="text-center text-muted-foreground">
-                    {docs.isLoading ? "Loading…" : "None yet."}
+                    {docs.isLoading ? "Loading…" : "None in this period."}
                   </TableCell>
                 </TableRow>
               )}
