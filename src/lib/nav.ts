@@ -124,7 +124,6 @@ export const nav: { section: string; items: NavItem[] }[] = [
       },
       { title: "Financial Reports", url: "/reports", icon: FileBarChart, module: "reports" },
       { title: "Expenses", url: "/expenses", icon: Receipt, module: "expenses" },
-      { title: "Payroll", url: "/payroll", icon: HandCoins, module: "payroll" },
     ],
   },
   {
@@ -148,6 +147,7 @@ export const nav: { section: string; items: NavItem[] }[] = [
       { title: "Customers", url: "/customers", icon: Users, module: "customers" },
       { title: "Suppliers", url: "/suppliers", icon: Truck, module: "suppliers" },
       { title: "Employees", url: "/employees", icon: UserCog, module: "employees" },
+      { title: "Payroll", url: "/payroll", icon: HandCoins, module: "payroll" },
     ],
   },
   {

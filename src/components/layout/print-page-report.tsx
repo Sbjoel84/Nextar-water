@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
 import { fmtDateTime } from "@/lib/format";
+import { BRAND_BLUE, CONTACT_LINE, TAGLINE } from "@/lib/letterhead";
 
 // "Print report" for whatever page or popup is open: the title, the tab and
 // filters in use, the summary figures and every table and card list currently
@@ -110,7 +111,7 @@ function viewDetails(root: Element): string[] {
   return details.filter(Boolean);
 }
 
-function buildReport(root: Element, company: string): string | null {
+function buildReport(root: Element, company: string, logo: string): string | null {
   const title = root.querySelector("h1, h2")?.textContent?.trim() || document.title;
   const details = viewDetails(root);
 
@@ -143,7 +144,11 @@ function buildReport(root: Element, company: string): string | null {
 <style>
   * { box-sizing: border-box; }
   body { font-family: Arial, Helvetica, sans-serif; color: #000; margin: 24px; font-size: 11px; }
-  header { border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 16px; }
+  header { border-bottom: 2px solid ${BRAND_BLUE}; padding-bottom: 8px; margin-bottom: 16px; }
+  .letterhead { text-align: center; margin-bottom: 8px; }
+  .letterhead img { max-height: 46px; max-width: 160px; }
+  .tagline { font-weight: bold; color: ${BRAND_BLUE}; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .company { font-size: 12px; font-weight: bold; }
   h1 { font-size: 18px; margin: 4px 0; }
   .meta { color: #444; }
@@ -155,12 +160,17 @@ function buildReport(root: Element, company: string): string | null {
   table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
   tr { page-break-inside: avoid; }
   th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; vertical-align: top; }
-  th { background: #eee; }
+  th { background: ${BRAND_BLUE}; color: #fff; }
   .r { text-align: right; }
   @page { margin: 12mm; }
   ${wide ? "@page { size: landscape; margin: 6mm; } body { margin: 0; font-size: 7px; } th, td { padding: 2px; }" : ""}
 </style></head><body>
 <header>
+  <div class="letterhead">
+    <img src="${esc(logo).replace(/"/g, "&quot;")}" alt="">
+    <div class="tagline">${TAGLINE}</div>
+    <div>${esc(CONTACT_LINE)}</div>
+  </div>
   ${company ? `<div class="company">${esc(company)}</div>` : ""}
   <h1>${esc(title)}</h1>
   ${details.length ? `<div class="meta">${esc(details.join(" · "))}</div>` : ""}
@@ -185,7 +195,11 @@ function usePrintReport() {
   const settings = useFactorySettings(factoryId);
 
   return (root: Element | null) => {
-    const html = root && buildReport(root, settings.data?.company_name ?? "");
+    const logo = new URL(
+      settings.data?.logo_url || "/assets/nextar-logo.jpeg",
+      window.location.origin,
+    ).href;
+    const html = root && buildReport(root, settings.data?.company_name ?? "", logo);
     if (!html) {
       toast.error("Nothing here to print yet");
       return;
@@ -202,8 +216,14 @@ function usePrintReport() {
     doc.close();
     const win = frame.contentWindow!;
     win.onafterprint = () => frame.remove();
-    win.focus();
-    win.print();
+    const print = () => {
+      win.focus();
+      win.print();
+    };
+    // The logo has to be in before the print dialog takes its picture.
+    const img = doc.querySelector("img");
+    if (!img || img.complete) print();
+    else img.onload = img.onerror = print;
   };
 }
 

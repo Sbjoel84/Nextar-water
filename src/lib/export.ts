@@ -1,4 +1,5 @@
 import { fmtIfDate } from "@/lib/format";
+import { BRAND_BLUE, CONTACT_LINE, TAGLINE } from "@/lib/letterhead";
 
 export type ReportColumn = { key: string; label: string };
 
@@ -56,7 +57,9 @@ export function exportExcel(
   columns: ReportColumn[],
   rows: Record<string, unknown>[],
 ) {
-  const head = columns.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("");
+  const head = columns
+    .map((c) => `<th bgcolor="${BRAND_BLUE}" style="color:#ffffff">${escapeHtml(c.label)}</th>`)
+    .join("");
   const body = rows
     .map(
       (r) =>
@@ -67,7 +70,8 @@ export function exportExcel(
     <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
     <x:Name>Report</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
     </x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
-    </head><body><table border="1"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+    </head><body><table border="1"><thead>
+    <tr><th colspan="${columns.length}">NEXTAR<br>${TAGLINE}<br>${escapeHtml(CONTACT_LINE)}</th></tr><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
   downloadBlob(
     filename.endsWith(".xls") ? filename : `${filename}.xls`,
     html,

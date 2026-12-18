@@ -1,6 +1,7 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { money } from "./format";
+import { ADDRESS, BRAND_BLUE_RGB, CONTACT_LINE, PHONES, TAGLINE } from "./letterhead";
 import { fmtDate, fmtDateTime, fmtIfDate } from "@/lib/format";
 
 export type InvoiceItem = {
@@ -153,13 +154,28 @@ async function drawLogoHeader(
   maxH = 34,
 ): Promise<number> {
   const logo = await resolveLogo(logoUrl);
-  if (!logo) return baseTop;
-  const ratio = Math.min(maxW / logo.width, maxH / logo.height, 1);
-  const w = logo.width * ratio,
-    h = logo.height * ratio;
   const pageW = doc.internal.pageSize.getWidth();
-  doc.addImage(logo.dataUrl, "PNG", pageW / 2 - w / 2, 14, w, h);
-  return baseTop + h + 10;
+  let bottom = 14;
+  if (logo) {
+    const ratio = Math.min(maxW / logo.width, maxH / logo.height, 1);
+    const w = logo.width * ratio,
+      h = logo.height * ratio;
+    doc.addImage(logo.dataUrl, "PNG", pageW / 2 - w / 2, bottom, w, h);
+    bottom += h;
+  }
+  const font = doc.getFont();
+  const size = doc.getFontSize();
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(...BRAND_BLUE_RGB);
+  doc.text(TAGLINE, pageW / 2, bottom + 9, { align: "center" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(0);
+  doc.text(CONTACT_LINE, pageW / 2, bottom + 20, { align: "center" });
+  doc.setFont(font.fontName, font.fontStyle);
+  doc.setFontSize(size);
+  return Math.max(baseTop + bottom - 4, bottom + 40);
 }
 
 // 80mm thermal roll (Xprinter XP-80 and similar POS printers): the page is
@@ -234,15 +250,16 @@ export async function generateInvoicePdf(
       const w = logo.width * ratio,
         h = logo.height * ratio;
       doc.addImage(logo.dataUrl, "PNG", center - w / 2, y, w, h);
-      y += h + 14;
+      y += h + 10;
     } else {
       y += 4;
     }
+    centered(TAGLINE, 9, true, 14);
 
     centered(data.company.name || "Company", 14, true, 17);
-    if (data.company.address) centered(data.company.address, 8.5, false, 11);
-    const contact = [data.company.phone, data.company.email].filter(Boolean).join(" · ");
-    if (contact) centered(contact, 8.5, false, 11);
+    centered(ADDRESS, 8.5, false, 11);
+    centered(PHONES, 8.5, false, 11);
+    if (data.company.email) centered(data.company.email, 8.5, false, 11);
 
     y += 3;
     rule(true);
@@ -351,8 +368,6 @@ export async function generateReceiptPdf(
   doc.setFontSize(16);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 16);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 30);
 
   doc.setFontSize(18);
   doc.text("RECEIPT", 555, top, { align: "right" });
@@ -426,8 +441,6 @@ export async function generateProductionSlipPdf(
   doc.setFontSize(16);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 16);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 30);
 
   doc.setFontSize(18);
   doc.text("PRODUCTION REPORT", 380, top, { align: "right" });
@@ -525,8 +538,6 @@ export async function generateDebtStatementPdf(
   doc.setFontSize(18);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 18);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 32);
 
   doc.setFontSize(20);
   doc.text("DEBT STATEMENT", 555, top, { align: "right" });
@@ -554,7 +565,7 @@ export async function generateDebtStatementPdf(
         money(p.line_total, currency),
       ]),
       styles: { fontSize: 10 },
-      headStyles: { fillColor: [30, 41, 59] },
+      headStyles: { fillColor: BRAND_BLUE_RGB },
     });
     // @ts-expect-error autoTable augments doc
     y = doc.lastAutoTable.finalY + 20;
@@ -587,7 +598,7 @@ export async function generateDebtStatementPdf(
         p.received_by || "—",
       ]),
       styles: { fontSize: 10 },
-      headStyles: { fillColor: [30, 41, 59] },
+      headStyles: { fillColor: BRAND_BLUE_RGB },
     });
   }
 
@@ -630,8 +641,6 @@ export async function generateStockCardPdf(
   doc.setFontSize(18);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 18);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 32);
 
   doc.setFontSize(20);
   doc.text(opts.title.toUpperCase(), 555, top, { align: "right" });
@@ -675,7 +684,7 @@ export async function generateStockCardPdf(
         m.user || "—",
       ]),
       styles: { fontSize: 9 },
-      headStyles: { fillColor: [30, 41, 59] },
+      headStyles: { fillColor: BRAND_BLUE_RGB },
     });
   }
 
@@ -717,8 +726,6 @@ export async function generateExpenseVoucherPdf(
   doc.setFontSize(16);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 16);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 30);
 
   doc.setFontSize(18);
   doc.text("EXPENSE VOUCHER", 380, top, { align: "right" });
@@ -806,8 +813,6 @@ export async function generatePayslipPdf(
   doc.setFontSize(18);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 18);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 32);
 
   doc.setFontSize(20);
   doc.text("PAYSLIP", 555, top, { align: "right" });
@@ -866,7 +871,7 @@ export async function generatePayslipPdf(
       ["Overtime", money(opts.overtime, currency), "", ""],
     ],
     styles: { fontSize: 10 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: BRAND_BLUE_RGB },
   });
 
   // @ts-expect-error autoTable augments doc
@@ -919,14 +924,6 @@ export async function generateProductionRequestPdf(
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
   let y = top + 18;
-  if (opts.company.address) {
-    doc.text(opts.company.address, 40, y);
-    y += 14;
-  }
-  if (opts.company.phone) {
-    doc.text(opts.company.phone, 40, y);
-    y += 14;
-  }
 
   doc.setFontSize(18);
   doc.text("PRODUCTION REQUEST / MATERIAL ISSUE", 555, top, { align: "right" });
@@ -973,7 +970,7 @@ export async function generateProductionRequestPdf(
       m.unit,
     ]),
     styles: { fontSize: 10 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: BRAND_BLUE_RGB },
   });
 
   // @ts-expect-error autoTable augments doc
@@ -1028,13 +1025,8 @@ export async function generatePurchaseOrderPdf(
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(10);
   let y = top + 18;
-  if (opts.company.address) {
-    doc.text(opts.company.address, 40, y);
-    y += 14;
-  }
-  const contact = [opts.company.phone, opts.company.email].filter(Boolean).join(" · ");
-  if (contact) {
-    doc.text(contact, 40, y);
+  if (opts.company.email) {
+    doc.text(opts.company.email, 40, y);
     y += 14;
   }
 
@@ -1081,7 +1073,7 @@ export async function generatePurchaseOrderPdf(
       ],
     ],
     styles: { fontSize: 10 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: BRAND_BLUE_RGB },
   });
 
   // @ts-expect-error autoTable augments doc
@@ -1136,7 +1128,7 @@ export async function generateReportPdf(
       columns.map((c) => (r[c.key] == null ? "—" : String(fmtIfDate(r[c.key])))),
     ),
     styles: { fontSize: 8 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: BRAND_BLUE_RGB },
   });
 
   outputPdf(doc, `${title.replace(/\s+/g, "-")}.pdf`, action);
@@ -1189,7 +1181,7 @@ export async function generateStatementPdf(
       body: section.lines.map((l) => [l.kind === "sub" ? `    ${l.label}` : l.label, l.value]),
       theme: "plain",
       styles: { fontSize: 10, cellPadding: { top: 3, bottom: 3, left: 4, right: 4 } },
-      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
+      headStyles: { fillColor: BRAND_BLUE_RGB, textColor: 255, fontStyle: "bold" },
       columnStyles: { 1: { halign: "right", cellWidth: 160 } },
       didParseCell: (data) => {
         if (data.section !== "body") return;
@@ -1287,7 +1279,7 @@ export async function generateSalesReportPdf(
     theme: "plain",
     tableWidth: 360,
     styles: { fontSize: 10, cellPadding: { top: 3, bottom: 3, left: 4, right: 4 } },
-    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
+    headStyles: { fillColor: BRAND_BLUE_RGB, textColor: 255, fontStyle: "bold" },
     columnStyles: { 1: { halign: "right" } },
   });
 
@@ -1298,7 +1290,7 @@ export async function generateSalesReportPdf(
       body: opts.products.map((p) => [p.name, `${p.quantity} ${p.unit}`, m(p.value)]),
       tableWidth: 480,
       styles: { fontSize: 9 },
-      headStyles: { fillColor: [30, 41, 59] },
+      headStyles: { fillColor: BRAND_BLUE_RGB },
       columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
     });
   }
@@ -1335,7 +1327,7 @@ export async function generateSalesReportPdf(
           ])
         : [[{ content: "No sales in this period.", colSpan: 10 }]],
     styles: { fontSize: 8, valign: "top" },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: BRAND_BLUE_RGB },
     columnStyles: {
       5: { cellWidth: 190 },
       6: { halign: "right" },
@@ -1377,8 +1369,6 @@ export async function generateCustomerStatementPdf(
   doc.setFontSize(16);
   doc.text(opts.company.name, 40, top);
   doc.setFontSize(9);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 14);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 26);
 
   doc.setFontSize(18);
   doc.text("CUSTOMER ACCOUNT STATEMENT", right, top, { align: "right" });
@@ -1464,7 +1454,7 @@ export async function generateCustomerStatementPdf(
     ],
     body,
     styles: { fontSize: 8, cellPadding: 3 },
-    headStyles: { fillColor: [30, 41, 59] },
+    headStyles: { fillColor: BRAND_BLUE_RGB },
     columnStyles: {
       3: { halign: "right" },
       4: { halign: "right" },
@@ -1558,16 +1548,9 @@ export async function generateGoodsReceivedNotePdf(
   const pageW = doc.internal.pageSize.getWidth();
   const left = 40;
   const right = pageW - 40;
-  const navy: [number, number, number] = [16, 42, 112];
+  const navy = BRAND_BLUE_RGB;
 
   const top = await drawLogoHeader(doc, opts.company.logo_url, 40, 150, 46);
-  doc.setFontSize(9);
-  doc.setTextColor(60);
-  const contact = [opts.company.address, opts.company.phone, opts.company.email]
-    .filter(Boolean)
-    .join(" | ");
-  if (contact) doc.text(contact, pageW / 2, top - 8, { align: "center" });
-  doc.setTextColor(0);
 
   // Title band
   let y = top;
@@ -1789,14 +1772,7 @@ export async function generateBankSchedulePdf(
   };
   doc.setFont("times", "bold");
   line(company.name, 14);
-  if (company.address) line(company.address, 10);
-  const contact = [
-    company.phone && `Tel: ${company.phone}`,
-    company.email && `Email: ${company.email}`,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  if (contact) line(contact, 10);
+  if (company.email) line(`Email: ${company.email}`, 10);
   y += 14;
   line(`STAFF SALARY TO BANK FOR ${data.period.toUpperCase()}`, 13);
 
@@ -1823,7 +1799,7 @@ export async function generateBankSchedulePdf(
       lineColor: 40,
       lineWidth: 0.5,
     },
-    headStyles: { fillColor: [31, 116, 188], textColor: 255 },
+    headStyles: { fillColor: BRAND_BLUE_RGB, textColor: 255 },
     footStyles: { fillColor: [232, 238, 245], textColor: 0 },
     columnStyles: {
       0: { cellWidth: 40 },
