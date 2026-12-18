@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Printer } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { num } from "@/lib/format";
+import { usePrintReport } from "@/components/layout/print-page-report";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -31,6 +34,8 @@ type Report = {
     production: number;
   }[];
   sales: { product_id: string; day: string; qty: number; amount: number }[];
+  // Missing until the database has 20261218180000.
+  pr?: { product_id: string; qty: number }[];
 };
 
 const MONTHS = [
@@ -66,9 +71,27 @@ function useReport(factoryId: string, from: string, to: string) {
   });
 }
 
+// Prints the card it sits in, under that card's title.
+function PrintSection({ onPrint }: { onPrint: (card: Element, title: string) => void }) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="gap-2"
+      onClick={(e) => {
+        const card = e.currentTarget.closest("[data-report-section]")!;
+        onPrint(card, card.querySelector("[data-section-title]")!.textContent!.trim());
+      }}
+    >
+      <Printer className="h-4 w-4" /> Print
+    </Button>
+  );
+}
+
 // Account Overview → Report: stock movement, key indicators and weekly sales.
 // Week 1 is the 1st to 7th of the month, week 2 the 8th to 14th, and so on.
 export function FactoryReport({ factoryId }: { factoryId: string }) {
+  const print = usePrintReport();
   const now = new Date();
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
@@ -93,7 +116,8 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
         Number(p.opening) ||
         Number(p.closing) ||
         Number(p.production) ||
-        r!.sales.some((s) => s.product_id === p.id),
+        r!.sales.some((s) => s.product_id === p.id) ||
+        r!.pr?.some((s) => s.product_id === p.id),
     );
 
   const rows = used(period.data).map((p) => {
@@ -108,7 +132,7 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
       opening,
       production,
       sales,
-      taken: opening + production - sales - closing,
+      pr: sum((period.data!.pr ?? []).filter((s) => s.product_id === p.id).map((s) => s.qty)),
       closing,
       amount: sum(mine.map((s) => s.amount)),
       closingValue: closing * Number(p.price),
@@ -178,9 +202,12 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
         <p className="text-sm text-muted-foreground">Loading report…</p>
       ) : (
         <>
-          <Card className="rounded-2xl">
-            <CardHeader>
-              <CardTitle>Production and stock movement report — {periodName}</CardTitle>
+          <Card className="rounded-2xl" data-report-section>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle data-section-title>
+                Production and stock movement report — {periodName}
+              </CardTitle>
+              <PrintSection onPrint={print} />
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <Table>
@@ -190,7 +217,7 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
                     <TableHead className="text-right">Opening Stock</TableHead>
                     <TableHead className="text-right">Total Production</TableHead>
                     <TableHead className="text-right">Sales</TableHead>
-                    <TableHead className="text-right">Taken</TableHead>
+                    <TableHead className="text-right">PR</TableHead>
                     <TableHead className="text-right">Closing Stock</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
                   </TableRow>
@@ -199,13 +226,11 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
                   {rows.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.name}</TableCell>
-                      {[r.opening, r.production, r.sales, r.taken, r.closing, r.amount].map(
-                        (v, i) => (
-                          <TableCell key={i} className="text-right tabular-nums">
-                            {num(v)}
-                          </TableCell>
-                        ),
-                      )}
+                      {[r.opening, r.production, r.sales, r.pr, r.closing, r.amount].map((v, i) => (
+                        <TableCell key={i} className="text-right tabular-nums">
+                          {i === 3 && !period.data!.pr ? "—" : num(v)}
+                        </TableCell>
+                      ))}
                     </TableRow>
                   ))}
                   <TableRow className="font-semibold">
@@ -218,9 +243,10 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl">
-            <CardHeader>
-              <CardTitle>Key performance indicators — {periodName}</CardTitle>
+          <Card className="rounded-2xl" data-report-section>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle data-section-title>Key performance indicators — {periodName}</CardTitle>
+              <PrintSection onPrint={print} />
             </CardHeader>
             <CardContent>
               <Table>
@@ -255,11 +281,12 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl">
-            <CardHeader>
-              <CardTitle>
+          <Card className="rounded-2xl" data-report-section>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle data-section-title>
                 Sales performance analysis — {MONTHS[month - 1]} {year}
               </CardTitle>
+              <PrintSection onPrint={print} />
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <Table>

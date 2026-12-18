@@ -113,8 +113,13 @@ function viewDetails(root: Element): string[] {
   return details.filter(Boolean);
 }
 
-function buildReport(root: Element, company: string, logo: string): string | null {
-  const title = root.querySelector("h1, h2")?.textContent?.trim() || document.title;
+function buildReport(
+  root: Element,
+  company: string,
+  logo: string,
+  heading?: string,
+): string | null {
+  const title = heading || root.querySelector("h1, h2")?.textContent?.trim() || document.title;
   const details = viewDetails(root);
 
   // Summary tiles: an uppercase label with the figure right below it.
@@ -192,16 +197,17 @@ ${sections.map((s) => `${s.heading ? `<h2>${esc(s.heading)}</h2>` : ""}${s.html}
 </body></html>`;
 }
 
-function usePrintReport() {
+// Also used for a button that prints one section under its own title.
+export function usePrintReport() {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
 
-  return (root: Element | null) => {
+  return (root: Element | null, title?: string) => {
     const logo = new URL(
       settings.data?.logo_url || "/assets/nextar-logo.jpeg",
       window.location.origin,
     ).href;
-    const html = root && buildReport(root, settings.data?.company_name ?? "", logo);
+    const html = root && buildReport(root, settings.data?.company_name ?? "", logo, title);
     if (!html) {
       toast.error("Nothing here to print yet");
       return;
