@@ -66,6 +66,8 @@ export async function openSaleInvoice(
         logo_url: settings?.logo_url,
       },
       invoice_number: s.invoice_number,
+      sale_id: s.id,
+      recorded_at: s.created_at,
       sale_date: s.sale_date,
       customer: { name: s.customer_name, phone: s.customer_phone, address: s.customer_address },
       items: (s.sale_items ?? []).map((it: any) => ({

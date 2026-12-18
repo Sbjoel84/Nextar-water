@@ -1653,6 +1653,7 @@ export function PosDialog({
           logo_url: settings.data?.logo_url,
         },
         invoice_number: editingSale?.invoice_number ?? "PREVIEW",
+        sale_id: editingSale?.id,
         sale_date: saleDate,
         customer: {
           name: customerName || customers.data?.find((c) => c.id === customerId)?.name,

@@ -3,7 +3,8 @@ import { openPrintPreview } from "@/lib/print-preview";
 import autoTable from "jspdf-autotable";
 import { money } from "./format";
 import { ADDRESS, BRAND_BLUE_RGB, CONTACT_LINE, PHONES, TAGLINE } from "./letterhead";
-import { fmtDate, fmtDateTime, fmtIfDate } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtIfDate, fmtTime } from "@/lib/format";
+import { shortRef } from "./ref";
 
 export type InvoiceItem = {
   name: string;
@@ -22,6 +23,11 @@ export type InvoiceData = {
     logo_url?: string | null;
   };
   invoice_number: string;
+  // The sale's record id, printed as its transaction ID, and when it was
+  // recorded, printed as its time. Both absent on the preview of an order that
+  // hasn't been posted yet.
+  sale_id?: string | null;
+  recorded_at?: string | null;
   sale_date: string;
   customer: { name?: string | null; phone?: string | null; address?: string | null };
   items: InvoiceItem[];
@@ -261,6 +267,9 @@ export async function generateInvoicePdf(
     y += 2;
     left(`Invoice: ${data.invoice_number}`);
     left(`Date: ${fmtDate(data.sale_date)}`);
+    // A preview has no recorded time yet, so it shows the time now.
+    left(`Time: ${fmtTime(data.recorded_at ?? new Date())}`);
+    if (data.sale_id) left(`Transaction ID: ${shortRef(data.sale_id)}`, true);
     y -= 2;
     rule(true);
 

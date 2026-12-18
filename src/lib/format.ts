@@ -29,6 +29,12 @@ export const fmtDate = (v: string | Date | null | undefined, empty = "—") => {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 };
 
+/** 24-hour time of day, "14:05". */
+export const fmtTime = (v: string | Date) => {
+  const d = toDate(v);
+  return Number.isNaN(d.getTime()) ? String(v) : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 export const fmtDateTime = (v: string | Date | null | undefined, empty = "—") => {
   if (!v) return empty;
   const d = toDate(v);
