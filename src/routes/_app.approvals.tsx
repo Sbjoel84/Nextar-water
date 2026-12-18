@@ -119,11 +119,11 @@ function QueueCard({
 function ApprovalsPage() {
   const [q, setQ] = useSearchQuery();
   const { canApprove, canConfirm, canPost } = usePermissions();
-  // Expenses: the Operations Manager reviews pending ones, the Chairman gives
+  // Expenses: the Expense Approver reviews pending ones, the Chairman gives
   // final approval to those sent to him — role-based, like the expense RPCs.
   const myRoles = useMyRoles().data ?? [];
   const isChairman = myRoles.includes("chairman");
-  const reviewsExpenses = isChairman || myRoles.includes("operations_manager");
+  const reviewsExpenses = isChairman || myRoles.includes("expense_approver");
   const currentUser = useCurrentUser();
   const uid = currentUser.data;
   // approve_sale()/reject_sale() exempt an admin (super_admin) from the

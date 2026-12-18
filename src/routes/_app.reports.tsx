@@ -32,7 +32,7 @@ import {
   type ExecutiveDoc,
 } from "@/components/reports/executive-print";
 import { generateReportPdf, generateStatementPdf, type StatementSection } from "@/lib/pdf";
-import { dayKey } from "@/lib/metrics";
+import { COUNTED_STATUSES, dayKey } from "@/lib/metrics";
 import { exportCsv, exportExcel, type ReportColumn } from "@/lib/export";
 import { monthlyAccumulated, saleAmountRows } from "@/lib/sales-revenue";
 import { logAudit } from "@/lib/audit";
@@ -456,6 +456,7 @@ async function fetchReport(
             "expense_date,description,vendor,payment_method,amount,approved_by,expense_categories(name)",
           )
           .eq("factory_id", factoryId)
+          .in("status", COUNTED_STATUSES)
           .order("expense_date", { ascending: false }),
       );
       if (error) throw error;

@@ -20,8 +20,6 @@ const TABS = [
   { to: "/cash-ledger/ledger", label: "Ledger" },
   { to: "/cash-ledger/debts", label: "Debts" },
   { to: "/cash-ledger/marketers", label: "Marketer Accounts" },
-  { to: "/cash-ledger/vouchers", label: "Payment Vouchers" },
-  { to: "/cash-ledger/lpo", label: "Local Purchase Orders" },
 ];
 
 function CashLedgerLayout() {

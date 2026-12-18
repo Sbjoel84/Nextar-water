@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { format, startOfMonth, startOfWeek } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { useFactorySettings } from "@/lib/use-factory";
@@ -9,6 +10,7 @@ import { useMyProfile } from "@/lib/use-my-profile";
 import { usePermissions } from "@/lib/permissions";
 import { logAudit } from "@/lib/audit";
 import { num } from "@/lib/format";
+import { fetchAll } from "@/lib/metrics";
 import { generateLpoPdf, generateVoucherPdf } from "@/lib/voucher-pdf";
 import { amountInWords, padNumber, type LpoData, type VoucherData } from "@/lib/vouchers";
 import { DateInput } from "@/components/shared/date-input";
@@ -65,15 +67,16 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
   const docs = useQuery({
     queryKey: ["finance-documents", factoryId, kind],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("finance_documents")
-        .select(COLUMNS)
-        .eq("factory_id", factoryId)
-        .eq("kind", kind)
-        .order("created_at", { ascending: false })
-        .limit(500);
-      if (error) throw error;
-      return data as Doc[];
+      return fetchAll<Doc>((a, b) =>
+        supabase
+          .from("finance_documents")
+          .select(COLUMNS)
+          .eq("factory_id", factoryId)
+          .eq("kind", kind)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(a, b),
+      );
     },
   });
 
@@ -103,9 +106,43 @@ export function FinanceDocuments({ factoryId, kind }: { factoryId: string; kind:
   const title = kind === "voucher" ? "Payment vouchers" : "Local purchase orders (LPO)";
   const partyHeading = kind === "voucher" ? "Payee" : "Vendor";
 
+  // Money on these documents by their date: the net to pay, or the order total.
+  const now = new Date();
+  const activity = [
+    { label: "Today", from: now },
+    { label: "This week", from: startOfWeek(now) },
+    { label: "This month", from: startOfMonth(now) },
+    { label: "All time", from: null },
+  ].map(({ label, from }) => {
+    const inPeriod = from
+      ? rows.filter((d) => d.doc_date >= format(from, "yyyy-MM-dd") && d.doc_date <= today())
+      : rows;
+    return {
+      label,
+      count: inPeriod.length,
+      amount: inPeriod.reduce((sum, d) => sum + Number(d.total), 0),
+    };
+  });
+
   return (
     <div className="space-y-4">
       {docs.error && <p className="text-sm text-destructive">{docs.error.message}</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {activity.map((a) => (
+          <Card key={a.label} className="rounded-2xl">
+            <CardContent className="p-4">
+              <p className="text-sm text-muted-foreground">{a.label}</p>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">
+                {docs.data ? `₦${num(a.amount)}` : "…"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {a.count} {kind === "voucher" ? "voucher" : "LPO"}
+                {a.count === 1 ? "" : "s"}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
       <Card className="rounded-2xl">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle>{title}</CardTitle>
@@ -270,6 +307,64 @@ function Choice(props: {
   );
 }
 
+// Every payee and company saved before, newest first, so a name is typed once.
+function useSavedParties(factoryId: string) {
+  return useQuery({
+    queryKey: ["finance-documents", factoryId, "parties"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("finance_documents")
+        .select("kind,party,data")
+        .eq("factory_id", factoryId)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// A name box with a dropdown of saved names. onPick gives the details last
+// used with that name on this kind of document.
+function PartyField(props: {
+  factoryId: string;
+  kind: Kind;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onPick: (data: Json) => void;
+}) {
+  const saved = useSavedParties(props.factoryId).data ?? [];
+  const names = new Map<string, string>();
+  for (const d of saved) {
+    const key = d.party.trim().toLowerCase();
+    if (!names.has(key)) names.set(key, d.party);
+  }
+  const list = `saved-${props.kind}-names`;
+  return (
+    <>
+      <Field
+        label={props.label}
+        value={props.value}
+        list={list}
+        autoComplete="off"
+        onChange={(v) => {
+          props.onChange(v);
+          const last = saved.find((d) => d.kind === props.kind && sameName(d.party, v));
+          if (last) props.onPick(last.data);
+        }}
+      />
+      <datalist id={list}>
+        {[...names.values()].map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
 // The cheque number box only shows when payment is by cheque.
 function PaymentMode(props: {
   mode: string;
@@ -353,7 +448,18 @@ function VoucherForm(props: FormProps) {
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Payee name" value={payee} onChange={setPayee} />
+        <PartyField
+          factoryId={props.factoryId}
+          kind="voucher"
+          label="Payee name"
+          value={payee}
+          onChange={setPayee}
+          onPick={(data) => {
+            const last = data as unknown as VoucherData;
+            setBank((v) => v || last.bank_name);
+            setAccount((v) => v || last.account_number);
+          }}
+        />
         <DateField label="Date" value={date} onChange={setDate} required />
         <Field label="Bank name" value={bank} onChange={setBank} />
         <Field label="Account number" value={account} onChange={setAccount} inputMode="numeric" />
@@ -527,7 +633,19 @@ function LpoForm(props: FormProps) {
         <DateField label="Delivery date" value={delivery} onChange={setDelivery} />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Company's name" value={vendor} onChange={setVendor} />
+        <PartyField
+          factoryId={props.factoryId}
+          kind="lpo"
+          label="Company's name"
+          value={vendor}
+          onChange={setVendor}
+          onPick={(data) => {
+            const last = data as unknown as LpoData;
+            setAddress((v) => v || last.address);
+            setContact((v) => v || last.contact_person);
+            setPhone((v) => v || last.phone);
+          }}
+        />
         <Field label="Address" value={address} onChange={setAddress} />
         <Field label="Contact person" value={contact} onChange={setContact} />
         <Field label="Phone" value={phone} onChange={setPhone} type="tel" />

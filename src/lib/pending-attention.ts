@@ -67,17 +67,21 @@ export function usePendingAttention() {
       .is("deleted_at", null);
     return isSuperAdmin ? q : q.neq("created_by", uid ?? "");
   });
-  // Expenses: the Operations Manager reviews pending ones, the Chairman gives
+  // Expenses: the Expense Approver reviews pending ones, the Chairman gives
   // final approval to the ones sent to him (approved).
-  const isOpsManager = (useMyRoles().data ?? []).includes("operations_manager");
+  const isExpenseApprover = (useMyRoles().data ?? []).includes("expense_approver");
   const expenseStatus = isChairman ? "approved" : "pending_approval";
-  const expenses = useCount(`expenses-${expenseStatus}`, isChairman || isOpsManager, scope, () =>
-    supabase
-      .from("expenses")
-      .select("id", { count: "exact", head: true })
-      .eq("factory_id", scope.factoryId ?? "")
-      .eq("status", expenseStatus)
-      .neq("submitted_by", uid ?? ""),
+  const expenses = useCount(
+    `expenses-${expenseStatus}`,
+    isChairman || isExpenseApprover,
+    scope,
+    () =>
+      supabase
+        .from("expenses")
+        .select("id", { count: "exact", head: true })
+        .eq("factory_id", scope.factoryId ?? "")
+        .eq("status", expenseStatus)
+        .neq("submitted_by", uid ?? ""),
   );
   // Write-offs waiting on this user's step: approve (pending_approval) and/or
   // post (approved).

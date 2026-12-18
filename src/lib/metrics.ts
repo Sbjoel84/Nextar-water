@@ -34,9 +34,10 @@ export const isCriticalStock = (stock: unknown, reorder: unknown) =>
   Number(stock) <= Number(reorder ?? 0) * 0.5;
 
 // ---------- money ----------
-// Expenses and payroll only hit the books once approved; pending, rejected,
-// cancelled and reversed rows never count.
-export const COUNTED_STATUSES = ["approved", "posted"];
+// Expenses only hit the books once the Chairman has given final approval
+// (posted). "approved" is still waiting for him, and pending, rejected, cancelled
+// and reversed rows never count.
+export const COUNTED_STATUSES = ["posted"];
 // A payment awaiting confirmation is money in hand; a rejected or reversed one
 // is not.
 export const UNCOUNTED_PAYMENT_STATUSES = ["rejected", "reversed"];

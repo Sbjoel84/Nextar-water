@@ -1,5 +1,5 @@
 -- ============================================================================
--- PAYMENT VOUCHERS AND LOCAL PURCHASE ORDERS (Payments -> Vouchers & LPO)
+-- PAYMENT VOUCHERS AND LOCAL PURCHASE ORDERS (Expenses page tabs)
 -- ----------------------------------------------------------------------------
 -- The accountant fills in and prints these; signatures are done on paper.
 -- They are documents only and post nothing to the ledger. Safe to run again.

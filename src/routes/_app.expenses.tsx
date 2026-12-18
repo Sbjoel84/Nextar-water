@@ -73,12 +73,14 @@ import { matchesSearch, useSearchQuery } from "@/lib/search";
 import { RefId } from "@/components/shared/ref-id";
 import { usePrefillFromProfile } from "@/lib/use-my-profile";
 import { DateInput } from "@/components/shared/date-input";
+import { FinanceDocuments } from "@/components/finance/vouchers";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/expenses")({
   head: () => ({ meta: [{ title: "Expenses — FMIS" }, { name: "robots", content: "noindex" }] }),
   component: () => (
     <RequireAccess module="expenses">
-      <ExpensesPage />
+      <ExpensesTabs />
     </RequireAccess>
   ),
 });
@@ -129,16 +131,16 @@ const statusBadge = (s: string): "default" | "secondary" | "outline" | "destruct
       ? "destructive"
       : "outline";
 
-// Expense approval: the Operations Manager reviews it (pending_approval ->
+// Expense approval: the Expense Approver reviews it (pending_approval ->
 // approved = sent to the Chairman), then the Chairman gives final approval
 // (approved -> posted). Either can reject with a reason. See
 // 20261022220000_expenses_ops_manager_then_chairman.sql.
 const EXPENSE_STATUS_LABEL: Record<string, string> = {
-  pending_approval: "Awaiting Operations Manager",
+  pending_approval: "Awaiting Expense Approver",
   approved: "Awaiting Chairman",
 };
 
-// Only approved/posted expenses are money spent; pending, rejected, cancelled and
+// Only expenses the Chairman has approved are money spent; pending, rejected, cancelled and
 // reversed ones are listed but never added to the totals (same rule the
 // dashboards use).
 const COUNTED = new Set(COUNTED_STATUSES);
@@ -182,6 +184,31 @@ type LedgerRow = {
   totalExpensesAfter?: number;
 };
 
+// Payment vouchers and LPOs sit beside the expenses, for those who handle payments.
+function ExpensesTabs() {
+  const { can } = usePermissions();
+  const { data: factoryId } = useFactoryId();
+  if (!factoryId || !(can("payments") || can("finance"))) return <ExpensesPage />;
+  return (
+    <Tabs defaultValue="expenses">
+      <TabsList className="h-auto flex-wrap justify-start">
+        <TabsTrigger value="expenses">Expenses</TabsTrigger>
+        <TabsTrigger value="vouchers">Payment Vouchers</TabsTrigger>
+        <TabsTrigger value="lpo">Local Purchase Orders</TabsTrigger>
+      </TabsList>
+      <TabsContent value="expenses" className="mt-4">
+        <ExpensesPage />
+      </TabsContent>
+      <TabsContent value="vouchers" className="mt-4">
+        <FinanceDocuments factoryId={factoryId} kind="voucher" />
+      </TabsContent>
+      <TabsContent value="lpo" className="mt-4">
+        <FinanceDocuments factoryId={factoryId} kind="lpo" />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 function ExpensesPage() {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
@@ -201,7 +228,7 @@ function ExpensesPage() {
   // post_expense / reject_expense), not to the grantable permissions.
   const roles = useMyRoles().data ?? [];
   const isChairman = roles.includes("chairman");
-  const isOpsManager = roles.includes("operations_manager");
+  const isExpenseApprover = roles.includes("expense_approver");
   const cancel = canCancel("expenses");
   const reverse = canReverse("expenses");
   // request_delete() checks 'expenses':'delete' for a cash-out row and
@@ -524,7 +551,7 @@ function ExpensesPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Expenses</h1>
           <p className="text-sm text-muted-foreground">
-            Cash-out entries go to the Operations Manager for review, then to the Chairman for final
+            Cash-out entries go to the Expense Approver for review, then to the Chairman for final
             approval — either can reject with a reason. Cash-in entries post immediately.
           </p>
         </div>
@@ -722,7 +749,7 @@ function ExpensesPage() {
                       <div className="flex justify-end gap-1">
                         {e &&
                           e.status === "pending_approval" &&
-                          (isChairman || (isOpsManager && !isSelf)) && (
+                          (isChairman || (isExpenseApprover && !isSelf)) && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -734,7 +761,7 @@ function ExpensesPage() {
                           )}
                         {e &&
                           ((e.status === "pending_approval" &&
-                            (isChairman || (isOpsManager && !isSelf))) ||
+                            (isChairman || (isExpenseApprover && !isSelf))) ||
                             (e.status === "approved" && isChairman)) && (
                             <Button
                               variant="ghost"
@@ -963,7 +990,7 @@ function ExpensesPage() {
   );
 }
 
-// The Operations Manager approves and sends the expense to the Chairman. The
+// The Expense Approver approves and sends the expense to the Chairman. The
 // Chairman (final) can approve a still-pending expense in one go: his review
 // and final approval are recorded together.
 function ApproveDialog({
@@ -1130,8 +1157,8 @@ function PostDialog({ expense, onDone }: { expense: Expense; onDone: () => void 
           {expense.description ?? "—"} · {money(Number(expense.amount))}
         </p>
         <p className="text-sm text-muted-foreground">
-          Approved by the Operations Manager. Your approval finalizes it — it will count in Cash
-          Flow and reports.
+          Approved by the Expense Approver. Your approval finalizes it — it will count in Cash Flow
+          and reports.
         </p>
         <div>
           <Label>Comment (optional)</Label>
