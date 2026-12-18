@@ -85,6 +85,18 @@ export function outputPdf(doc: jsPDF, filename: string, action: PdfAction) {
 // own logo in Settings, so nothing prints logo-less.
 const FALLBACK_LOGO_URL = "/assets/nextar-logo.jpeg";
 
+// Any text holding the Naira sign (amounts formatted for the screen) would
+// print as "¦" with every character spaced out, so print "N" in its place, in
+// every PDF made here or elsewhere in the app.
+const plainNaira = (t: unknown): unknown =>
+  typeof t === "string" ? t.replace(/₦/g, "N") : Array.isArray(t) ? t.map(plainNaira) : t;
+(jsPDF.API as unknown as { events: unknown[] }).events.push([
+  "preProcessText",
+  (payload: { text: unknown }) => {
+    payload.text = plainNaira(payload.text);
+  },
+]);
+
 // jsPDF's built-in fonts have no glyph for the Naira sign (₦) -- it prints as
 // a broken box on thermal/receipt output. Use a plain currency-code prefix
 // for PDFs instead of the on-screen Intl currency symbol from format.ts.
