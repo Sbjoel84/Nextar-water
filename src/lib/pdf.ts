@@ -1756,7 +1756,13 @@ export async function generateBankSchedulePdf(
       logo_url?: string | null;
     };
     period: string;
-    rows: { name: string; account_number: string; net_pay: number; bank: string }[];
+    rows: {
+      name: string;
+      account_number: string;
+      net_pay: number;
+      bank: string;
+      sort_code?: string;
+    }[];
   },
   action: PdfAction = "print",
 ) {
@@ -1780,15 +1786,16 @@ export async function generateBankSchedulePdf(
     n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   autoTable(doc, {
     startY: y,
-    head: [["S/N", "Account Name", "Acct. Number", "Net Pay", "Bank"]],
+    head: [["S/N", "Account Name", "Acct. Number", "Net Pay", "Bank", "Sort Code"]],
     body: data.rows.map((r, i) => [
       i + 1,
       r.name.toUpperCase(),
       r.account_number,
       amount(r.net_pay),
       r.bank.toUpperCase(),
+      r.sort_code ?? "",
     ]),
-    foot: [["", "TOTAL", "", amount(data.rows.reduce((s, r) => s + r.net_pay, 0)), ""]],
+    foot: [["", "TOTAL", "", amount(data.rows.reduce((s, r) => s + r.net_pay, 0)), "", ""]],
     showFoot: "lastPage",
     theme: "grid",
     styles: {
@@ -1806,6 +1813,7 @@ export async function generateBankSchedulePdf(
       2: { cellWidth: 130, halign: "right" },
       3: { cellWidth: 115, halign: "right" },
       4: { cellWidth: 90 },
+      5: { cellWidth: 90 },
     },
     didParseCell: (cell) => {
       if (cell.section === "foot" && cell.column.index === 3) cell.cell.styles.halign = "right";

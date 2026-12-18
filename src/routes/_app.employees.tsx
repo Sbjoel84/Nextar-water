@@ -125,6 +125,11 @@ function grossSalary(e: Employee) {
   );
 }
 
+// The salary management has approved; gross until one is entered.
+function approvedSalary(e: Employee) {
+  return Number(e.proposed_salary) || grossSalary(e);
+}
+
 type EmployeeDoc = { id: string; file_name: string; file_path: string; created_at: string };
 
 function useSignedUrl(path: string | null | undefined) {
@@ -186,7 +191,7 @@ function EmployeesPage() {
   });
   // Search every field (name, phone, email, address, balances…) as you type.
   const shown = (list.data ?? []).filter((row) => matchesSearch(q, row));
-  const totalGross = (list.data ?? []).reduce((sum, e) => sum + grossSalary(e), 0);
+  const totalApproved = (list.data ?? []).reduce((sum, e) => sum + approvedSalary(e), 0);
 
   // Header totals: what staff still owe on approved loans, and this month's
   // approved fines (faulters) and contributions. Pending items aren't counted
@@ -254,9 +259,9 @@ function EmployeesPage() {
         </div>
         <div className="rounded-2xl border bg-card px-5 py-3 text-center">
           <div className="text-xs uppercase tracking-wider text-muted-foreground">
-            Total Gross Salary ({list.data?.length ?? 0} employees)
+            Total Approved Salary ({list.data?.length ?? 0} employees)
           </div>
-          <div className="text-2xl font-semibold tabular-nums">{money(totalGross)}</div>
+          <div className="text-2xl font-semibold tabular-nums">{money(totalApproved)}</div>
         </div>
         <div className="rounded-2xl border bg-card px-5 py-3 text-center">
           <div className="text-xs uppercase tracking-wider text-muted-foreground">
@@ -341,7 +346,7 @@ function EmployeesPage() {
                     <TableHead>Name</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Designation</TableHead>
-                    <TableHead className="text-right">Gross Salary</TableHead>
+                    <TableHead className="text-right">Approved Salary</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead></TableHead>
                   </TableRow>
@@ -363,7 +368,7 @@ function EmployeesPage() {
                       </TableCell>
                       <TableCell>{e.department ?? "—"}</TableCell>
                       <TableCell>{e.position ?? "—"}</TableCell>
-                      <TableCell className="text-right">{money(grossSalary(e))}</TableCell>
+                      <TableCell className="text-right">{money(approvedSalary(e))}</TableCell>
                       <TableCell>
                         <Badge
                           variant={e.status === "active" ? "secondary" : "outline"}
@@ -672,7 +677,7 @@ function EmployeeForm({
             <MoneyInput value={weekly} onChange={setWeekly} />
           </div>
           <div>
-            <Label>Proposed salary</Label>
+            <Label>Approved salary</Label>
             <MoneyInput value={proposed} onChange={setProposed} />
           </div>
           <div>

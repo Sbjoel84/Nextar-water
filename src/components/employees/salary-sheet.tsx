@@ -73,7 +73,7 @@ const COLUMNS: Column[] = [
   { key: "gross", label: "Gross", money: true },
   { key: "milk", label: "Milk", money: true },
   { key: "bonus", label: "Bonus", money: true },
-  { key: "proposed", label: "Proposed", money: true },
+  { key: "proposed", label: "Approved Salary", money: true },
   { key: "weekly", label: "Weekly Allowance", money: true },
   { key: "absent", label: "Absent", money: true },
   { key: "advance", label: "Salary Advance", money: true },

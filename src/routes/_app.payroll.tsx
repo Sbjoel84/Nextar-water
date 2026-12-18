@@ -38,11 +38,12 @@ import { Badge } from "@/components/ui/badge";
 import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { Plus, Printer, FileDown, Wallet, Send, Ban, Undo2 } from "lucide-react";
-import { generateBankSchedulePdf, generatePayslipPdf, type PdfAction } from "@/lib/pdf";
+import { generatePayslipPdf } from "@/lib/pdf";
 import { RefId } from "@/components/shared/ref-id";
 import { SearchBox } from "@/components/shared/search-box";
 import { matchesSearch, useSearchQuery } from "@/lib/search";
 import { DateInput } from "@/components/shared/date-input";
+import { BankScheduleDialog, type BankRow } from "@/components/payroll/bank-schedule-dialog";
 
 export const Route = createFileRoute("/_app/payroll")({
   head: () => ({ meta: [{ title: "Payroll — FMIS" }, { name: "robots", content: "noindex" }] }),
@@ -189,7 +190,8 @@ function PayrollPage() {
   const invalidateAll = () => qc.invalidateQueries({ queryKey: ["payroll-list"] });
 
   // Only approved or paid runs go to the bank.
-  const bankSchedule = async (action: PdfAction) => {
+  const [bankRows, setBankRows] = useState<BankRow[] | null>(null);
+  const openBankSchedule = () => {
     const all = list.data ?? [];
     const ready = all.filter(
       (r) => (r.status === "approved" || r.status === "posted") && Number(r.net_salary) > 0,
@@ -208,20 +210,7 @@ function PayrollPage() {
       .sort((a, b) => a.name.localeCompare(b.name));
     const incomplete = rows.filter((r) => !r.account_number || !r.bank).length;
     if (incomplete) toast.warning(`${incomplete} staff have no bank or account number`);
-    await generateBankSchedulePdf(
-      {
-        company: {
-          name: settings.data?.company_name ?? "Nextar",
-          address: settings.data?.address,
-          phone: settings.data?.phone,
-          email: settings.data?.email,
-          logo_url: settings.data?.logo_url,
-        },
-        period: `${MONTHS[month - 1]} ${year}`,
-        rows,
-      },
-      action,
-    );
+    setBankRows(rows);
   };
 
   // Active staff with a salary and no live run for the chosen month.
@@ -388,25 +377,14 @@ function PayrollPage() {
             <span className="font-semibold">{money(totalNet)}</span>
           </CardContent>
         </Card>
-        <div className="ml-auto flex gap-2">
-          <Button
-            variant="outline"
-            className="gap-2"
-            disabled={!list.data || settings.isLoading}
-            onClick={() => bankSchedule("print")}
-          >
-            <Printer className="h-4 w-4" /> Bank schedule
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            title="Download bank schedule PDF"
-            disabled={!list.data || settings.isLoading}
-            onClick={() => bankSchedule("download")}
-          >
-            <FileDown className="h-4 w-4" />
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          className="ml-auto gap-2"
+          disabled={!list.data || !factoryId || settings.isLoading}
+          onClick={openBankSchedule}
+        >
+          <Printer className="h-4 w-4" /> Bank schedule
+        </Button>
       </div>
 
       <Card className="rounded-2xl">
@@ -533,6 +511,20 @@ function PayrollPage() {
         </CardContent>
       </Card>
 
+      <Dialog open={!!bankRows} onOpenChange={(v) => !v && setBankRows(null)}>
+        {bankRows && factoryId && (
+          <BankScheduleDialog
+            factoryId={factoryId}
+            period={`${MONTHS[month - 1]} ${year}`}
+            rows={bankRows}
+            company={{
+              name: settings.data?.company_name ?? "Nextar",
+              email: settings.data?.email,
+              logo_url: settings.data?.logo_url,
+            }}
+          />
+        )}
+      </Dialog>
       <Dialog open={!!postTarget} onOpenChange={(v) => !v && setPostTarget(null)}>
         {postTarget && (
           <PostPayrollDialog

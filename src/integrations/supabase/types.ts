@@ -886,6 +886,17 @@ export type Database = {
           },
         ];
       };
+      bank_sort_codes: {
+        Row: { bank_name: string; factory_id: string; sort_code: string; updated_at: string };
+        Insert: { bank_name: string; factory_id: string; sort_code: string; updated_at?: string };
+        Update: {
+          bank_name?: string;
+          factory_id?: string;
+          sort_code?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       employees: {
         Row: {
           account_number: string | null;
