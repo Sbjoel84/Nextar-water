@@ -8,7 +8,13 @@
 -- off days not worked.
 -- ============================================================================
 
+-- Utility allowance comes from 20260929100000, repeated here for databases
+-- where that file was never run. Don't run it after this one: it would put the
+-- older process_payroll() back.
+ALTER TABLE public.payroll ADD COLUMN IF NOT EXISTS utilities_allowance numeric(14,2) NOT NULL DEFAULT 0;
+
 ALTER TABLE public.employees
+  ADD COLUMN IF NOT EXISTS utilities_allowance numeric(14,2) DEFAULT 0,
   ADD COLUMN IF NOT EXISTS sheet_no integer,
   ADD COLUMN IF NOT EXISTS staff_no text,
   ADD COLUMN IF NOT EXISTS milk_allowance numeric(14,2) NOT NULL DEFAULT 0,
