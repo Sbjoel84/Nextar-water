@@ -134,6 +134,11 @@ function buildReport(root: Element, company: string): string | null {
 
   if (figures.length === 0 && sections.length === 0) return null;
 
+  // Sheets with many columns (the salary sheet) need the paper sideways.
+  const wide = Array.from(root.querySelectorAll("table")).some(
+    (t) => visible(t) && (t.rows[0]?.cells.length ?? 0) > 12,
+  );
+
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
   * { box-sizing: border-box; }
@@ -153,6 +158,7 @@ function buildReport(root: Element, company: string): string | null {
   th { background: #eee; }
   .r { text-align: right; }
   @page { margin: 12mm; }
+  ${wide ? "@page { size: landscape; margin: 6mm; } body { margin: 0; font-size: 7px; } th, td { padding: 2px; }" : ""}
 </style></head><body>
 <header>
   ${company ? `<div class="company">${esc(company)}</div>` : ""}

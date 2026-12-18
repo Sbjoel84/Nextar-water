@@ -36,3 +36,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Staff data imports (names, salaries, bank details) stay off GitHub
+supabase/private/

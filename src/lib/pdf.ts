@@ -850,13 +850,13 @@ export async function generatePayslipPdf(
         money(opts.loans, currency),
       ],
       [
-        "Productivity allowance",
+        "Meal allowance",
         money(opts.meal_allowance, currency),
         "Advance",
         money(opts.advance, currency),
       ],
       [
-        "Inconvenience allowance",
+        "Medical allowance",
         money(opts.medical_allowance, currency),
         "Other deductions",
         money(opts.other_deductions, currency),

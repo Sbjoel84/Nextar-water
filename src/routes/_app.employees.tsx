@@ -68,6 +68,8 @@ import {
 import { matchesSearch, useSearchQuery } from "@/lib/search";
 import { RefId } from "@/components/shared/ref-id";
 import { DateInput } from "@/components/shared/date-input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SalarySheet } from "@/components/employees/salary-sheet";
 
 export const Route = createFileRoute("/_app/employees")({
   head: () => ({ meta: [{ title: "Employees — FMIS" }, { name: "robots", content: "noindex" }] }),
@@ -101,6 +103,14 @@ type Employee = {
   account_number: string | null;
   emergency_contact: string | null;
   photo_url: string | null;
+  sheet_no: number | null;
+  staff_no: string | null;
+  milk_allowance: number | null;
+  bonus: number | null;
+  weekly_allowance: number | null;
+  proposed_salary: number | null;
+  days_worked: number | null;
+  total_days: number | null;
 };
 // Gross salary = basic + every allowance — what the employee actually earns per month.
 function grossSalary(e: Employee) {
@@ -300,109 +310,122 @@ function EmployeesPage() {
         )}
       </div>
 
-      <Card className="rounded-2xl">
-        <CardHeader className="flex-row items-center justify-between gap-3">
-          <CardTitle>All Employees</CardTitle>
-          <div className="relative w-full max-w-xs">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search or paste #ID…"
-              className="pl-8 h-9"
-            />
-          </div>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>ID</TableHead>
-                <TableHead></TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead>Position</TableHead>
-                <TableHead className="text-right">Gross Salary</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {shown.map((e) => (
-                <TableRow key={e.id}>
-                  <TableCell>
-                    <RefId id={e.id} />
-                  </TableCell>
-                  <TableCell>
-                    <EmployeePhoto path={e.photo_url} name={e.full_name} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="font-medium">{e.full_name}</div>
-                    <div className="text-xs text-muted-foreground">{e.employee_code ?? "—"}</div>
-                  </TableCell>
-                  <TableCell>{e.department ?? "—"}</TableCell>
-                  <TableCell>{e.position ?? "—"}</TableCell>
-                  <TableCell className="text-right">{money(grossSalary(e))}</TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={e.status === "active" ? "secondary" : "outline"}
-                      className="capitalize"
-                    >
-                      {e.status ?? "active"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Documents"
-                        onClick={() => setDocsTarget(e)}
-                      >
-                        <FileText className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Loans & Deductions"
-                        onClick={() => setLoansTarget(e)}
-                      >
-                        <HandCoins className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Edit"
-                        onClick={() => {
-                          setEditing(e);
-                          setFormOpen(true);
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Remove"
-                        onClick={() => setDeleteTarget(e)}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {shown.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                    No employees yet.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <Tabs defaultValue="list">
+        <TabsList>
+          <TabsTrigger value="list">Staff list</TabsTrigger>
+          <TabsTrigger value="sheet">Salary sheet</TabsTrigger>
+        </TabsList>
+        <TabsContent value="sheet">
+          {factoryId && <SalarySheet factoryId={factoryId} employees={list.data ?? []} />}
+        </TabsContent>
+        <TabsContent value="list">
+          <Card className="rounded-2xl">
+            <CardHeader className="flex-row items-center justify-between gap-3">
+              <CardTitle>All Employees</CardTitle>
+              <div className="relative w-full max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search or paste #ID…"
+                  className="pl-8 h-9"
+                />
+              </div>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>ID</TableHead>
+                    <TableHead></TableHead>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Designation</TableHead>
+                    <TableHead className="text-right">Gross Salary</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((e) => (
+                    <TableRow key={e.id}>
+                      <TableCell>
+                        <RefId id={e.id} />
+                      </TableCell>
+                      <TableCell>
+                        <EmployeePhoto path={e.photo_url} name={e.full_name} />
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">{e.full_name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {e.employee_code ?? "—"}
+                        </div>
+                      </TableCell>
+                      <TableCell>{e.department ?? "—"}</TableCell>
+                      <TableCell>{e.position ?? "—"}</TableCell>
+                      <TableCell className="text-right">{money(grossSalary(e))}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={e.status === "active" ? "secondary" : "outline"}
+                          className="capitalize"
+                        >
+                          {e.status ?? "active"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Documents"
+                            onClick={() => setDocsTarget(e)}
+                          >
+                            <FileText className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Loans & Deductions"
+                            onClick={() => setLoansTarget(e)}
+                          >
+                            <HandCoins className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Edit"
+                            onClick={() => {
+                              setEditing(e);
+                              setFormOpen(true);
+                            }}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Remove"
+                            onClick={() => setDeleteTarget(e)}
+                          >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {shown.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
+                        No employees yet.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={!!docsTarget} onOpenChange={(v) => !v && setDocsTarget(null)}>
         {docsTarget && factoryId && <DocumentsDialog employee={docsTarget} factoryId={factoryId} />}
@@ -460,6 +483,13 @@ function EmployeeForm({
   const [bankName, setBankName] = useState(editing?.bank_name ?? "");
   const [accountNumber, setAccountNumber] = useState(editing?.account_number ?? "");
   const [emergencyContact, setEmergencyContact] = useState(editing?.emergency_contact ?? "");
+  const [staffNo, setStaffNo] = useState(editing?.staff_no ?? "");
+  const [milk, setMilk] = useState(Number(editing?.milk_allowance ?? 0));
+  const [bonus, setBonus] = useState(Number(editing?.bonus ?? 0));
+  const [weekly, setWeekly] = useState(Number(editing?.weekly_allowance ?? 0));
+  const [proposed, setProposed] = useState(Number(editing?.proposed_salary ?? 0));
+  const [daysWorked, setDaysWorked] = useState(Number(editing?.days_worked ?? 26));
+  const [totalDays, setTotalDays] = useState(Number(editing?.total_days ?? 26));
   const [photoFile, setPhotoFile] = useState<File | null>(null);
 
   const save = useMutation({
@@ -496,6 +526,13 @@ function EmployeeForm({
         account_number: accountNumber || null,
         emergency_contact: emergencyContact || null,
         photo_url: photoPath,
+        staff_no: staffNo || null,
+        milk_allowance: milk,
+        bonus,
+        weekly_allowance: weekly,
+        proposed_salary: proposed,
+        days_worked: daysWorked,
+        total_days: totalDays,
       };
 
       if (editing) {
@@ -577,7 +614,7 @@ function EmployeeForm({
             <Input value={department} onChange={(e) => setDepartment(e.target.value)} />
           </div>
           <div>
-            <Label>Position</Label>
+            <Label>Designation</Label>
             <Input value={position} onChange={(e) => setPosition(e.target.value)} />
           </div>
         </div>
@@ -597,15 +634,15 @@ function EmployeeForm({
         </div>
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <Label>Productivity</Label>
+            <Label>Meal</Label>
             <MoneyInput value={meal} onChange={setMeal} />
           </div>
           <div>
-            <Label>Inconvenience</Label>
+            <Label>Medical</Label>
             <MoneyInput value={medical} onChange={setMedical} />
           </div>
           <div>
-            <Label>Utilities</Label>
+            <Label>Utility</Label>
             <MoneyInput value={utilities} onChange={setUtilities} />
           </div>
         </div>
@@ -621,9 +658,39 @@ function EmployeeForm({
             </div>
           </div>
         </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <Label>Milk</Label>
+            <MoneyInput value={milk} onChange={setMilk} />
+          </div>
+          <div>
+            <Label>Bonus</Label>
+            <MoneyInput value={bonus} onChange={setBonus} />
+          </div>
+          <div>
+            <Label>Weekly allowance</Label>
+            <MoneyInput value={weekly} onChange={setWeekly} />
+          </div>
+          <div>
+            <Label>Proposed salary</Label>
+            <MoneyInput value={proposed} onChange={setProposed} />
+          </div>
+          <div>
+            <Label>Days worked</Label>
+            <MoneyInput value={daysWorked} onChange={setDaysWorked} />
+          </div>
+          <div>
+            <Label>Total days</Label>
+            <MoneyInput value={totalDays} onChange={setTotalDays} />
+          </div>
+        </div>
+        <div>
+          <Label>Staff No</Label>
+          <Input value={staffNo} onChange={(e) => setStaffNo(e.target.value)} />
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label>Employment date</Label>
+            <Label>Date engaged</Label>
             <DateInput value={employmentDate} onChange={(e) => setEmploymentDate(e.target.value)} />
           </div>
           <div>
@@ -829,6 +896,8 @@ type DeductionRow = {
   submitted_by: string | null;
 };
 
+type DeductionKind = "fine" | "contribution" | "absent" | "advance" | "other";
+
 const loanBadge = (s: string): "default" | "secondary" | "outline" | "destructive" =>
   s === "settled"
     ? "default"
@@ -957,7 +1026,7 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
 
   // ---- deduction form ----
   const now = new Date();
-  const [kind, setKind] = useState<"fine" | "contribution" | "other">("fine");
+  const [kind, setKind] = useState<DeductionKind>("fine");
   const [dedLabel, setDedLabel] = useState("");
   const [dedAmount, setDedAmount] = useState(0);
   const [pMonth, setPMonth] = useState(now.getMonth() + 1);
@@ -1185,7 +1254,7 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
 
         {/* ---------------- Fines & contributions ---------------- */}
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold">Fines &amp; contributions</h3>
+          <h3 className="text-sm font-semibold">Fines, contributions &amp; other deductions</h3>
           <div className="overflow-x-auto rounded-lg border">
             <Table>
               <TableHeader>
@@ -1267,21 +1336,20 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
           {canCreate && (
             <div className="grid gap-3 rounded-lg border p-3">
               <p className="text-xs font-medium text-muted-foreground">
-                Record a fine or contribution
+                Record a fine, contribution, absence or salary advance
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label className="text-xs">Type</Label>
-                  <Select
-                    value={kind}
-                    onValueChange={(v) => setKind(v as "fine" | "contribution" | "other")}
-                  >
+                  <Select value={kind} onValueChange={(v) => setKind(v as DeductionKind)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="fine">Fine (rule violation)</SelectItem>
                       <SelectItem value="contribution">Contribution</SelectItem>
+                      <SelectItem value="absent">Absent</SelectItem>
+                      <SelectItem value="advance">Salary advance</SelectItem>
                       <SelectItem value="other">Other deduction</SelectItem>
                     </SelectContent>
                   </Select>

@@ -884,11 +884,11 @@ function PayrollForm({
         </div>
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <Label>Productivity</Label>
+            <Label>Meal</Label>
             <Input value={money(meal)} disabled />
           </div>
           <div>
-            <Label>Inconvenience</Label>
+            <Label>Medical</Label>
             <Input value={money(medical)} disabled />
           </div>
           <div>
