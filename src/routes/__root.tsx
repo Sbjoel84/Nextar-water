@@ -10,6 +10,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 
+import { isStaleBuild, reloadOnce } from "@/lib/stale-build";
 import appCss from "../styles.css?url";
 
 function NotFoundComponent() {
@@ -37,6 +38,9 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error(error);
   const router = useRouter();
+  useEffect(() => {
+    if (isStaleBuild(error)) reloadOnce();
+  }, [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -47,9 +51,11 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
+        <p className="mt-2 break-words text-xs text-muted-foreground">{error.message}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              if (isStaleBuild(error)) return window.location.reload();
               router.invalidate();
               reset();
             }}
@@ -83,8 +89,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "FMIS — Factory Management & Inventory System" },
       {
         property: "og:description",
-        content:
-          "One platform for your water factory. Secure roles, real-time dashboards.",
+        content: "One platform for your water factory. Secure roles, real-time dashboards.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

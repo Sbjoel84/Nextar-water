@@ -88,37 +88,27 @@ function PrintSection({ onPrint }: { onPrint: (card: Element, title: string) => 
   );
 }
 
-// Account Overview → Report: stock movement, key indicators and weekly sales.
-// Week 1 is the 1st to 7th of the month, week 2 the 8th to 14th, and so on.
-export function FactoryReport({ factoryId }: { factoryId: string }) {
+// Retired products only appear if something happened to them.
+function used(r: Report | undefined) {
+  return (r?.products ?? []).filter(
+    (p) =>
+      p.active ||
+      Number(p.opening) ||
+      Number(p.closing) ||
+      Number(p.production) ||
+      r!.sales.some((s) => s.product_id === p.id) ||
+      r!.pr?.some((s) => s.product_id === p.id),
+  );
+}
+
+// Stock movement and key indicators for one week's activity.
+function WeekSections(props: { factoryId: string; from: string; to: string; periodName: string }) {
+  const { periodName } = props;
   const print = usePrintReport();
-  const now = new Date();
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [year, setYear] = useState(now.getFullYear());
-  const [week, setWeek] = useState(Math.ceil(now.getDate() / 7)); // 0 = whole month
+  const period = useReport(props.factoryId, props.from, props.to);
 
-  const lastDay = new Date(year, month, 0).getDate();
-  const weeks = Array.from({ length: Math.ceil(lastDay / 7) }, (_, i) => i + 1);
-  const chosen = weeks.includes(week) ? week : 0;
-  const date = (day: number) => `${year}-${pad(month)}-${pad(day)}`;
-  const from = date(chosen ? (chosen - 1) * 7 + 1 : 1);
-  const to = date(chosen ? Math.min(chosen * 7, lastDay) : lastDay);
-  const periodName = `${chosen ? `Week ${chosen}, ` : ""}${MONTHS[month - 1]} ${year}`;
-
-  const period = useReport(factoryId, from, to);
-  const whole = useReport(factoryId, date(1), date(lastDay));
-
-  // Retired products only appear if something happened to them.
-  const used = (r: Report | undefined) =>
-    (r?.products ?? []).filter(
-      (p) =>
-        p.active ||
-        Number(p.opening) ||
-        Number(p.closing) ||
-        Number(p.production) ||
-        r!.sales.some((s) => s.product_id === p.id) ||
-        r!.pr?.some((s) => s.product_id === p.id),
-    );
+  if (period.error) return <p className="text-sm text-destructive">{period.error.message}</p>;
+  if (!period.data) return <p className="text-sm text-muted-foreground">Loading {periodName}…</p>;
 
   const rows = used(period.data).map((p) => {
     const mine = period.data!.sales.filter((s) => s.product_id === p.id);
@@ -141,8 +131,113 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
   const revenue = sum(rows.map((r) => r.amount));
   const stockValue = sum(rows.map((r) => r.closingValue));
 
+  return (
+    <>
+      <Card className="rounded-2xl" data-report-section>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle data-section-title>
+            Production and stock movement report — {periodName}
+          </CardTitle>
+          <PrintSection onPrint={print} />
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Product</TableHead>
+                <TableHead className="text-right">Opening Stock</TableHead>
+                <TableHead className="text-right">Total Production</TableHead>
+                <TableHead className="text-right">Sales</TableHead>
+                <TableHead className="text-right">PR</TableHead>
+                <TableHead className="text-right">Closing Stock</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="font-medium">{r.name}</TableCell>
+                  {[r.opening, r.production, r.sales, r.pr, r.closing, r.amount].map((v, i) => (
+                    <TableCell key={i} className="text-right tabular-nums">
+                      {i === 3 && !period.data!.pr ? "—" : num(v)}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+              <TableRow className="font-semibold">
+                <TableCell>TOTAL</TableCell>
+                <TableCell colSpan={5} />
+                <TableCell className="text-right tabular-nums">{num(revenue)}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl" data-report-section>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle data-section-title>Key performance indicators — {periodName}</CardTitle>
+          <PrintSection onPrint={print} />
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Indicator</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {[
+                { label: "Total sales revenue", value: revenue, strong: true },
+                ...rows.map((r) => ({
+                  label: `Closing finished goods — ${r.name}`,
+                  value: r.closingValue,
+                  strong: false,
+                })),
+                { label: "Total closing stock value", value: stockValue, strong: true },
+                {
+                  label: "Sales revenue + closing stock value",
+                  value: revenue + stockValue,
+                  strong: true,
+                },
+              ].map((k) => (
+                <TableRow key={k.label} className={k.strong ? "font-semibold" : ""}>
+                  <TableCell>{k.label}</TableCell>
+                  <TableCell className="text-right tabular-nums">{num(k.value)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+// Account Overview → Report: each week's stock movement and key indicators, then
+// sales week by week. Week 1 is the 1st to 7th of the month, week 2 the 8th to
+// 14th, and so on.
+export function FactoryReport({ factoryId }: { factoryId: string }) {
+  const print = usePrintReport();
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
+  const [week, setWeek] = useState(Math.ceil(now.getDate() / 7)); // 0 = whole month
+
+  const lastDay = new Date(year, month, 0).getDate();
+  const weeks = Array.from({ length: Math.ceil(lastDay / 7) }, (_, i) => i + 1);
+  const chosen = weeks.includes(week) ? week : 0;
+  const date = (day: number) => `${year}-${pad(month)}-${pad(day)}`;
+  const first = (w: number) => date((w - 1) * 7 + 1);
+  // A week that has not begun has no activity to show.
+  const today = now.toLocaleDateString("en-CA");
+  const shown = (chosen ? [chosen] : weeks).filter((w) => first(w) <= today);
+
+  const whole = useReport(factoryId, date(1), date(lastDay));
+
   const columns = used(whole.data);
-  const weekly = weeks.map((w) => {
+  const weekly = shown.map((w) => {
     const inWeek = (whole.data?.sales ?? []).filter(
       (s) => Math.ceil(Number(s.day.slice(8, 10)) / 7) === w,
     );
@@ -151,8 +246,6 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
     );
     return { week: w, byProduct, total: sum(byProduct) };
   });
-
-  const error = period.error ?? whole.error;
 
   return (
     <div className="space-y-4">
@@ -196,95 +289,32 @@ export function FactoryReport({ factoryId }: { factoryId: string }) {
         </Select>
       </div>
 
-      {error ? (
-        <p className="text-sm text-destructive">{error.message}</p>
-      ) : !period.data || !whole.data ? (
+      {whole.error ? (
+        <p className="text-sm text-destructive">{whole.error.message}</p>
+      ) : !shown.length ? (
+        <p className="text-sm text-muted-foreground">
+          {chosen ? `Week ${chosen}` : "This month"} has not started yet, so there is no activity to
+          show.
+        </p>
+      ) : !whole.data ? (
         <p className="text-sm text-muted-foreground">Loading report…</p>
       ) : (
         <>
-          <Card className="rounded-2xl" data-report-section>
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-              <CardTitle data-section-title>
-                Production and stock movement report — {periodName}
-              </CardTitle>
-              <PrintSection onPrint={print} />
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead className="text-right">Opening Stock</TableHead>
-                    <TableHead className="text-right">Total Production</TableHead>
-                    <TableHead className="text-right">Sales</TableHead>
-                    <TableHead className="text-right">PR</TableHead>
-                    <TableHead className="text-right">Closing Stock</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="font-medium">{r.name}</TableCell>
-                      {[r.opening, r.production, r.sales, r.pr, r.closing, r.amount].map((v, i) => (
-                        <TableCell key={i} className="text-right tabular-nums">
-                          {i === 3 && !period.data!.pr ? "—" : num(v)}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                  <TableRow className="font-semibold">
-                    <TableCell>TOTAL</TableCell>
-                    <TableCell colSpan={5} />
-                    <TableCell className="text-right tabular-nums">{num(revenue)}</TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-2xl" data-report-section>
-            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-              <CardTitle data-section-title>Key performance indicators — {periodName}</CardTitle>
-              <PrintSection onPrint={print} />
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Indicator</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {[
-                    { label: "Total sales revenue", value: revenue, strong: true },
-                    ...rows.map((r) => ({
-                      label: `Closing finished goods — ${r.name}`,
-                      value: r.closingValue,
-                      strong: false,
-                    })),
-                    { label: "Total closing stock value", value: stockValue, strong: true },
-                    {
-                      label: "Sales revenue + closing stock value",
-                      value: revenue + stockValue,
-                      strong: true,
-                    },
-                  ].map((k) => (
-                    <TableRow key={k.label} className={k.strong ? "font-semibold" : ""}>
-                      <TableCell>{k.label}</TableCell>
-                      <TableCell className="text-right tabular-nums">{num(k.value)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          {shown.map((w) => (
+            <WeekSections
+              key={`${year}-${month}-${w}`}
+              factoryId={factoryId}
+              from={first(w)}
+              to={date(Math.min(w * 7, lastDay))}
+              periodName={`Week ${w}, ${MONTHS[month - 1]} ${year}`}
+            />
+          ))}
 
           <Card className="rounded-2xl" data-report-section>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
               <CardTitle data-section-title>
-                Sales performance analysis — {MONTHS[month - 1]} {year}
+                Sales performance analysis — {chosen ? `Week ${chosen}, ` : ""}
+                {MONTHS[month - 1]} {year}
               </CardTitle>
               <PrintSection onPrint={print} />
             </CardHeader>
