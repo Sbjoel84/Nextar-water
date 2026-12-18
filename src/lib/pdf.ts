@@ -68,7 +68,10 @@ const FALLBACK_LOGO_URL = "/assets/nextar-logo.jpeg";
 // every PDF made here or elsewhere in the app.
 const plainNaira = (t: unknown): unknown =>
   typeof t === "string" ? t.replace(/₦/g, "N") : Array.isArray(t) ? t.map(plainNaira) : t;
-(jsPDF.API as unknown as { events: unknown[] }).events.push([
+// The server's copy of jsPDF (dev server) has no API object, and a crash here
+// takes down every page -- PDFs are only ever made in the browser anyway.
+const pdfApi = (jsPDF as unknown as { API?: { events?: unknown[] } }).API;
+pdfApi?.events?.push([
   "preProcessText",
   (payload: { text: unknown }) => {
     payload.text = plainNaira(payload.text);
