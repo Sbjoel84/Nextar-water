@@ -1,13 +1,13 @@
+import { useEffect, useRef, useState } from "react";
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
 import { fmtDateTime } from "@/lib/format";
 
-// "Print report" for whatever page is open: the page title, its summary
-// figures and every table currently on screen (so the period, tab, search and
-// filters the user picked carry over), laid out as a plain black-on-white
-// report. Buttons, icons and the empty action columns are dropped. Printing
+// "Print report" for whatever page or popup is open: the title, the tab and
+// filters in use, the summary figures and every table and card list currently
+// on screen, laid out as a plain black-on-white report. Buttons, icons and the empty action columns are dropped. Printing
 // goes through a hidden iframe, so the browser's dialog can also "Save as PDF".
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -77,10 +77,42 @@ function cleanTable(table: HTMLTableElement): string | null {
   return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 
-function buildReport(company: string): string | null {
-  const root = document.querySelector("main");
-  if (!root) return null;
-  const title = root.querySelector("h1")?.textContent?.trim() || document.title;
+// Card lists (low stock, recent returns, activity feeds) print as one column.
+function cleanList(list: Element): string | null {
+  const rows = Array.from(list.children)
+    .map((li) => {
+      const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      const parts: string[] = [];
+      while (walker.nextNode()) parts.push(walker.currentNode.textContent ?? "");
+      return parts.join(" ").replace(/\s+/g, " ").trim();
+    })
+    .filter(Boolean);
+  if (rows.length === 0) return null;
+  return `<table><tbody>${rows.map((r) => `<tr><td>${esc(r)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+// The active tab and whatever the filter boxes are set to, so a printed sheet
+// says what it is showing.
+function viewDetails(root: Element): string[] {
+  const details = Array.from(root.querySelectorAll("[role=tab][data-state=active]"))
+    .filter(visible)
+    .map((t) => t.textContent?.trim() ?? "");
+  root.querySelectorAll("input, [role=combobox]").forEach((el) => {
+    if (!visible(el) || el.closest("table, form")) return;
+    const input = el instanceof HTMLInputElement ? el : null;
+    if (input && ["checkbox", "radio", "file", "password", "hidden"].includes(input.type)) return;
+    const value = (input ? input.value : el.textContent)?.trim();
+    if (!value) return;
+    const label = el.parentElement?.querySelector("label")?.textContent?.trim();
+    const search = input?.placeholder.startsWith("Search") ? "Search" : "";
+    details.push(label || search ? `${label || search}: ${value}` : value);
+  });
+  return details.filter(Boolean);
+}
+
+function buildReport(root: Element, company: string): string | null {
+  const title = root.querySelector("h1, h2")?.textContent?.trim() || document.title;
+  const details = viewDetails(root);
 
   // Summary tiles: an uppercase label with the figure right below it.
   const figures = Array.from(root.querySelectorAll(".uppercase.tracking-wider"))
@@ -91,11 +123,12 @@ function buildReport(company: string): string | null {
     }))
     .filter((f) => f.label && f.value);
 
-  const sections = Array.from(root.querySelectorAll("table"))
-    .filter(visible)
-    .map((t) => {
-      const html = cleanTable(t as HTMLTableElement);
-      return html ? { heading: tableHeading(t, root), html } : null;
+  const sections = Array.from(root.querySelectorAll("table, ul"))
+    .filter((el) => visible(el) && !el.parentElement?.closest("table, ul"))
+    .map((el) => {
+      const html = el instanceof HTMLTableElement ? cleanTable(el) : cleanList(el);
+      const heading = tableHeading(el, root);
+      return html ? { heading: heading === title ? "" : heading, html } : null;
     })
     .filter((s): s is { heading: string; html: string } => !!s);
 
@@ -124,6 +157,7 @@ function buildReport(company: string): string | null {
 <header>
   ${company ? `<div class="company">${esc(company)}</div>` : ""}
   <h1>${esc(title)}</h1>
+  ${details.length ? `<div class="meta">${esc(details.join(" · "))}</div>` : ""}
   <div class="meta">Printed ${esc(fmtDateTime(new Date()))}</div>
 </header>
 ${
@@ -140,14 +174,14 @@ ${sections.map((s) => `${s.heading ? `<h2>${esc(s.heading)}</h2>` : ""}${s.html}
 </body></html>`;
 }
 
-export function PrintPageReport() {
+function usePrintReport() {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
 
-  const print = () => {
-    const html = buildReport(settings.data?.company_name ?? "");
+  return (root: Element | null) => {
+    const html = root && buildReport(root, settings.data?.company_name ?? "");
     if (!html) {
-      toast.error("Nothing on this page to print yet");
+      toast.error("Nothing here to print yet");
       return;
     }
     const frame = document.createElement("iframe");
@@ -165,17 +199,64 @@ export function PrintPageReport() {
     win.focus();
     win.print();
   };
+}
+
+export function PrintPageReport() {
+  const print = usePrintReport();
 
   return (
     <Button
       variant="outline"
       size="sm"
       className="gap-2"
-      onClick={print}
+      onClick={() => print(document.querySelector("main"))}
       title="Print a report of this page"
     >
       <Printer className="h-4 w-4" />
       <span className="hidden sm:inline">Print report</span>
     </Button>
+  );
+}
+
+// A popup covers the top bar, so popups that show records carry their own
+// button. Left out where the popup only has an entry form, or already offers a
+// print of its own (statements, goods received notes).
+function wantsPrint(dialog: Element): boolean {
+  const hasRecords = Array.from(dialog.querySelectorAll("table")).some(
+    (t) => !t.querySelector("tbody input, tbody select, tbody textarea, tbody [role=combobox]"),
+  );
+  const hasOwnPrint = Array.from(dialog.querySelectorAll("button")).some(
+    (b) => !b.closest("[data-print-dialog]") && /\bprint\b/i.test(`${b.textContent} ${b.title}`),
+  );
+  return hasRecords && !hasOwnPrint;
+}
+
+export function PrintDialogReport() {
+  const print = usePrintReport();
+  const marker = useRef<HTMLSpanElement>(null);
+  const [dialog, setDialog] = useState<Element | null>(null);
+
+  useEffect(() => {
+    const el = marker.current?.closest("[role=dialog]");
+    if (!el) return;
+    // Records usually arrive after the popup opens, and tabs swap them.
+    const check = () => setDialog(wantsPrint(el) ? el : null);
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <>
+      <span ref={marker} className="hidden" />
+      {dialog && (
+        <div data-print-dialog className="flex justify-end">
+          <Button variant="outline" size="sm" className="gap-2" onClick={() => print(dialog)}>
+            <Printer className="h-4 w-4" /> Print report
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

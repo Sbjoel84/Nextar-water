@@ -243,13 +243,13 @@ function EmployeesPage() {
           </p>
         </div>
         <div className="rounded-2xl border bg-card px-5 py-3 text-center">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs uppercase tracking-wider text-muted-foreground">
             Total Gross Salary ({list.data?.length ?? 0} employees)
           </div>
           <div className="text-2xl font-semibold tabular-nums">{money(totalGross)}</div>
         </div>
         <div className="rounded-2xl border bg-card px-5 py-3 text-center">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs uppercase tracking-wider text-muted-foreground">
             Faulters — {monthLabel} ({totals.data?.faulters ?? 0} staff)
           </div>
           <div className="text-2xl font-semibold tabular-nums">
@@ -257,7 +257,7 @@ function EmployeesPage() {
           </div>
         </div>
         <div className="rounded-2xl border bg-card px-5 py-3 text-center">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs uppercase tracking-wider text-muted-foreground">
             Contributions — {monthLabel} ({totals.data?.contributors ?? 0} staff)
           </div>
           <div className="text-2xl font-semibold tabular-nums">
@@ -265,7 +265,7 @@ function EmployeesPage() {
           </div>
         </div>
         <div className="rounded-2xl border bg-card px-5 py-3 text-center">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs uppercase tracking-wider text-muted-foreground">
             Staff Loans Outstanding ({totals.data?.loanCount ?? 0} loans)
           </div>
           <div className="text-2xl font-semibold tabular-nums">
