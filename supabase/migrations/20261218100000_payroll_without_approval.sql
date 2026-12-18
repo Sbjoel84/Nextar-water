@@ -50,8 +50,8 @@ BEGIN
 END; $function$;
 
 INSERT INTO public.role_permissions (role, module, action)
-SELECT 'accountant'::app_role, 'payroll'::module_key, a
+SELECT 'accountant', 'payroll'::module_key, a
   FROM unnest(ARRAY['view','submit','post','cancel','export','print']::action_key[]) a
 UNION ALL
-SELECT 'accountant'::app_role, 'employees'::module_key, 'view'::action_key
+SELECT 'accountant', 'employees'::module_key, 'view'::action_key
 ON CONFLICT DO NOTHING;
