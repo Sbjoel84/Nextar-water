@@ -156,7 +156,7 @@ type SaleRow = {
   sale_items?: {
     product_id?: string;
     quantity?: number;
-    products: { name: string; current_stock?: number } | null;
+    products: { name: string; unit?: string; current_stock?: number } | null;
   }[];
 };
 
@@ -178,6 +178,19 @@ function shortStock(s: SaleRow): string[] {
   return Object.values(need)
     .filter((r) => r.qty > r.have)
     .map((r) => `${r.name}: ordered ${num(r.qty)}, store has ${num(r.have)}`);
+}
+// What the customer bought, one line per product.
+function boughtProducts(s: SaleRow) {
+  const lines: Record<string, { name: string; unit: string; qty: number }> = {};
+  for (const it of s.sale_items ?? []) {
+    const line = (lines[it.product_id ?? ""] ??= {
+      name: it.products?.name ?? "Unknown product",
+      unit: it.products?.unit ?? "",
+      qty: 0,
+    });
+    line.qty += Number(it.quantity ?? 0);
+  }
+  return Object.entries(lines);
 }
 type CartItem = {
   product_id: string;
@@ -280,7 +293,7 @@ function SalesPage() {
           supabase
             .from("sales")
             .select(
-              "id,invoice_number,sale_date,customer_id,customer_name,grand_total,subtotal,amount_paid,balance,credit_applied,payment_method,created_at,is_pr,remarks,status,deleted_at,created_by,rejected_reason,sales_person,customer_type,sales_rep_id,sale_items(product_id,quantity,products(name,current_stock))",
+              "id,invoice_number,sale_date,customer_id,customer_name,grand_total,subtotal,amount_paid,balance,credit_applied,payment_method,created_at,is_pr,remarks,status,deleted_at,created_by,rejected_reason,sales_person,customer_type,sales_rep_id,sale_items(product_id,quantity,products(name,unit,current_stock))",
             )
             .eq("factory_id", factoryId!)
             // Approved deletions are soft-deleted; they live in the Recycle Bin.
@@ -666,6 +679,7 @@ function SalesPage() {
                     <TableHead>Invoice</TableHead>
                     <TableHead>Date &amp; Time</TableHead>
                     <TableHead>Customer</TableHead>
+                    <TableHead>Products &amp; Qty</TableHead>
                     <TableHead className="text-right">Total</TableHead>
                     <TableHead className="text-right">Paid</TableHead>
                     <TableHead className="text-right">Balance</TableHead>
@@ -730,6 +744,16 @@ function SalesPage() {
                               </Badge>
                             )}
                           </div>
+                        </TableCell>
+                        <TableCell className="min-w-[160px] text-sm">
+                          {boughtProducts(s).map(([id, p]) => (
+                            <div key={id}>
+                              {p.name}{" "}
+                              <span className="whitespace-nowrap font-medium">
+                                × {num(p.qty)} {p.unit}
+                              </span>
+                            </div>
+                          ))}
                         </TableCell>
                         <TableCell className="text-right">
                           {money(Number(s.grand_total))}
