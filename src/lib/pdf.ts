@@ -46,6 +46,8 @@ export type InvoiceData = {
   remarks?: string | null;
   sales_person?: string | null;
   is_pr?: boolean;
+  // The order is posted but not yet confirmed, so the slip isn't proof of payment.
+  awaiting_confirmation?: boolean;
 };
 
 export type PdfAction = "download" | "print" | "preview";
@@ -264,6 +266,7 @@ export async function generateInvoicePdf(
     rule(true);
     centered(data.is_pr ? "PR — COMPLIMENTARY" : "SALES RECEIPT", 12, true, 15);
     if (data.is_pr) centered("NO CHARGE", 9, true, 12);
+    if (data.awaiting_confirmation) centered("NOT YET CONFIRMED - TAKE TO CASHIER", 9, true, 12);
     y += 2;
     left(`Invoice: ${data.invoice_number}`);
     left(`Date: ${fmtDate(data.sale_date)}`);
@@ -297,9 +300,11 @@ export async function generateInvoicePdf(
       y += 2;
       pair("TOTAL", cur(data.grand_total), true, 12);
       y += 2;
-      pair("Amount Paid", cur(data.amount_paid));
+      if (!data.awaiting_confirmation || data.amount_paid > 0)
+        pair("Amount Paid", cur(data.amount_paid));
       if ((data.credit_applied ?? 0) > 0) pair("Paid from advance", cur(data.credit_applied!));
-      pair("Balance Due", cur(data.balance), data.balance > 0);
+      const dueLabel = data.awaiting_confirmation ? "Amount to Pay" : "Balance Due";
+      pair(dueLabel, cur(data.balance), data.balance > 0);
     }
     // A customer who has paid in advance sees what's left in their account.
     if (

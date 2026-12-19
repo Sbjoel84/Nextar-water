@@ -89,6 +89,7 @@ export async function openSaleInvoice(
       remarks: s.remarks,
       sales_person: s.sales_person,
       is_pr: s.is_pr,
+      awaiting_confirmation: s.status === "pending_approval",
     },
     action,
   );

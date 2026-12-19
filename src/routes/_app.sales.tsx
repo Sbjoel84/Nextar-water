@@ -852,8 +852,9 @@ function SalesPage() {
                                 <History className="h-4 w-4" /> History
                               </Button>
                             )}
-                            {/* A receipt only exists once the accountant has approved the order. */}
-                            {s.status === "posted" && (
+                            {/* Before confirmation this is the slip the customer
+                            takes to the cashier; afterwards, the receipt. */}
+                            {(s.status === "posted" || s.status === "pending_approval") && (
                               <>
                                 <Button
                                   variant="ghost"
@@ -1633,6 +1634,8 @@ export function PosDialog({
         },
       });
       onDone();
+      // The customer takes this printout to the cashier for confirmation.
+      openSaleInvoice(res.sale_id, settings.data, "print");
     },
     onError: (e: Error) => toast.error(e.message),
   });
